@@ -1,6 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(sorter_moveit_config
-)
+project(sorter_moveit_config)
 
 find_package(ament_cmake REQUIRED)
 
