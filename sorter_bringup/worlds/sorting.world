@@ -1,6 +1,8 @@
 <?xml version="1.0" ?>
 <!--The sorting cell: a conveyor belt in front of the robot that the waste
-lies on, and four bins behind the robot, one per waste class.
+lies on, and four bins in a row on the far side of the belt, one per waste
+class. The bin tops sit just below the belt, so the arm only has to reach
+past the belt's far edge to drop an object.
 The robot itself is not in here. It is spawned from the URDF by the launch
 file, at the world origin.-->
 <sdf version="1.8">
@@ -40,13 +42,13 @@ file, at the world origin.-->
     Its top is at z = 0.3.-->
     <model name="belt_stand">
       <static>true</static>
-      <pose>0.5 0 0.15 0 0 0</pose>
+      <pose>0.4 0 0.15 0 0 0</pose>
       <link name="link">
         <collision name="collision">
-          <geometry><box><size>0.3 1.2 0.3</size></box></geometry>
+          <geometry><box><size>0.3 2.5 0.3</size></box></geometry>
         </collision>
         <visual name="visual">
-          <geometry><box><size>0.3 1.2 0.3</size></box></geometry>
+          <geometry><box><size>0.3 2.5 0.3</size></box></geometry>
           <material><diffuse>0.5 0.5 0.5 1</diffuse></material>
         </visual>
       </link>
@@ -60,13 +62,13 @@ file, at the world origin.-->
       <static>true</static>
       <!--Turned 90 degrees (yaw = pi/2), because the belt moves along its
       own x and we want it to run along the world's y.-->
-      <pose>0.5 0 0.35 0 0 1.570796327</pose>
+      <pose>0.4 0 0.35 0 0 1.570796327</pose>
       <link name="base_link">
 
         <!--The belt surface. The friction settings are from Gazebo's
         example. They make objects grip the belt and ride along.-->
         <collision name="belt_collision">
-          <geometry><box><size>1.2 0.3 0.1</size></box></geometry>
+          <geometry><box><size>2.5 0.3 0.1</size></box></geometry>
           <surface>
             <friction>
               <ode><mu>0.7</mu><mu2>150</mu2><fdir1>0 1 0</fdir1></ode>
@@ -74,13 +76,13 @@ file, at the world origin.-->
           </surface>
         </collision>
         <visual name="belt_visual">
-          <geometry><box><size>1.2 0.3 0.1</size></box></geometry>
+          <geometry><box><size>2.5 0.3 0.1</size></box></geometry>
           <material><diffuse>0.15 0.15 0.15 1</diffuse></material>
         </visual>
 
         <!--A roller at each end, so the ends are round like a real belt.-->
         <collision name="roller_front_collision">
-          <pose>0.6 0 0 -1.570796327 0 0</pose>
+          <pose>1.25 0 0 -1.570796327 0 0</pose>
           <geometry><cylinder><length>0.3</length><radius>0.05</radius></cylinder></geometry>
           <surface>
             <friction>
@@ -89,13 +91,13 @@ file, at the world origin.-->
           </surface>
         </collision>
         <visual name="roller_front_visual">
-          <pose>0.6 0 0 -1.570796327 0 0</pose>
+          <pose>1.25 0 0 -1.570796327 0 0</pose>
           <geometry><cylinder><length>0.3</length><radius>0.05</radius></cylinder></geometry>
           <material><diffuse>0.15 0.15 0.15 1</diffuse></material>
         </visual>
 
         <collision name="roller_back_collision">
-          <pose>-0.6 0 0 -1.570796327 0 0</pose>
+          <pose>-1.25 0 0 -1.570796327 0 0</pose>
           <geometry><cylinder><length>0.3</length><radius>0.05</radius></cylinder></geometry>
           <surface>
             <friction>
@@ -104,7 +106,7 @@ file, at the world origin.-->
           </surface>
         </collision>
         <visual name="roller_back_visual">
-          <pose>-0.6 0 0 -1.570796327 0 0</pose>
+          <pose>-1.25 0 0 -1.570796327 0 0</pose>
           <geometry><cylinder><length>0.3</length><radius>0.05</radius></cylinder></geometry>
           <material><diffuse>0.15 0.15 0.15 1</diffuse></material>
         </visual>
@@ -119,14 +121,14 @@ file, at the world origin.-->
       </plugin>
     </model>
 
-    <!--The four bins. Each is an open box, 25 x 25 cm and 15 cm high:
+    <!--The four bins. Each is an open box, 25 x 25 cm and 35 cm high:
     a bottom and four walls. The walls' poses are measured from the bin's
     centre, so moving a bin only means changing its own pose.-->
 
     <!--Plastic bin, blue.-->
     <model name="bin_plastic">
       <static>true</static>
-      <pose>-0.45 -0.375 0 0 0 0</pose>
+      <pose>0.7 -0.375 0 0 0 0</pose>
       <link name="link">
         <collision name="bottom_collision">
           <pose>0 0 0.005 0 0 0</pose>
@@ -139,42 +141,42 @@ file, at the world origin.-->
         </visual>
 
         <collision name="wall_front_collision">
-          <pose>0.12 0 0.075 0 0 0</pose>
-          <geometry><box><size>0.01 0.25 0.15</size></box></geometry>
+          <pose>0.12 0 0.175 0 0 0</pose>
+          <geometry><box><size>0.01 0.25 0.35</size></box></geometry>
         </collision>
         <visual name="wall_front_visual">
-          <pose>0.12 0 0.075 0 0 0</pose>
-          <geometry><box><size>0.01 0.25 0.15</size></box></geometry>
+          <pose>0.12 0 0.175 0 0 0</pose>
+          <geometry><box><size>0.01 0.25 0.35</size></box></geometry>
           <material><diffuse>0.2 0.4 0.9 1</diffuse></material>
         </visual>
 
         <collision name="wall_back_collision">
-          <pose>-0.12 0 0.075 0 0 0</pose>
-          <geometry><box><size>0.01 0.25 0.15</size></box></geometry>
+          <pose>-0.12 0 0.175 0 0 0</pose>
+          <geometry><box><size>0.01 0.25 0.35</size></box></geometry>
         </collision>
         <visual name="wall_back_visual">
-          <pose>-0.12 0 0.075 0 0 0</pose>
-          <geometry><box><size>0.01 0.25 0.15</size></box></geometry>
+          <pose>-0.12 0 0.175 0 0 0</pose>
+          <geometry><box><size>0.01 0.25 0.35</size></box></geometry>
           <material><diffuse>0.2 0.4 0.9 1</diffuse></material>
         </visual>
 
         <collision name="wall_left_collision">
-          <pose>0 0.12 0.075 0 0 0</pose>
-          <geometry><box><size>0.25 0.01 0.15</size></box></geometry>
+          <pose>0 0.12 0.175 0 0 0</pose>
+          <geometry><box><size>0.25 0.01 0.35</size></box></geometry>
         </collision>
         <visual name="wall_left_visual">
-          <pose>0 0.12 0.075 0 0 0</pose>
-          <geometry><box><size>0.25 0.01 0.15</size></box></geometry>
+          <pose>0 0.12 0.175 0 0 0</pose>
+          <geometry><box><size>0.25 0.01 0.35</size></box></geometry>
           <material><diffuse>0.2 0.4 0.9 1</diffuse></material>
         </visual>
 
         <collision name="wall_right_collision">
-          <pose>0 -0.12 0.075 0 0 0</pose>
-          <geometry><box><size>0.25 0.01 0.15</size></box></geometry>
+          <pose>0 -0.12 0.175 0 0 0</pose>
+          <geometry><box><size>0.25 0.01 0.35</size></box></geometry>
         </collision>
         <visual name="wall_right_visual">
-          <pose>0 -0.12 0.075 0 0 0</pose>
-          <geometry><box><size>0.25 0.01 0.15</size></box></geometry>
+          <pose>0 -0.12 0.175 0 0 0</pose>
+          <geometry><box><size>0.25 0.01 0.35</size></box></geometry>
           <material><diffuse>0.2 0.4 0.9 1</diffuse></material>
         </visual>
       </link>
@@ -183,7 +185,7 @@ file, at the world origin.-->
     <!--Paper bin, brown.-->
     <model name="bin_paper">
       <static>true</static>
-      <pose>-0.45 -0.125 0 0 0 0</pose>
+      <pose>0.7 -0.125 0 0 0 0</pose>
       <link name="link">
         <collision name="bottom_collision">
           <pose>0 0 0.005 0 0 0</pose>
@@ -196,42 +198,42 @@ file, at the world origin.-->
         </visual>
 
         <collision name="wall_front_collision">
-          <pose>0.12 0 0.075 0 0 0</pose>
-          <geometry><box><size>0.01 0.25 0.15</size></box></geometry>
+          <pose>0.12 0 0.175 0 0 0</pose>
+          <geometry><box><size>0.01 0.25 0.35</size></box></geometry>
         </collision>
         <visual name="wall_front_visual">
-          <pose>0.12 0 0.075 0 0 0</pose>
-          <geometry><box><size>0.01 0.25 0.15</size></box></geometry>
+          <pose>0.12 0 0.175 0 0 0</pose>
+          <geometry><box><size>0.01 0.25 0.35</size></box></geometry>
           <material><diffuse>0.6 0.4 0.2 1</diffuse></material>
         </visual>
 
         <collision name="wall_back_collision">
-          <pose>-0.12 0 0.075 0 0 0</pose>
-          <geometry><box><size>0.01 0.25 0.15</size></box></geometry>
+          <pose>-0.12 0 0.175 0 0 0</pose>
+          <geometry><box><size>0.01 0.25 0.35</size></box></geometry>
         </collision>
         <visual name="wall_back_visual">
-          <pose>-0.12 0 0.075 0 0 0</pose>
-          <geometry><box><size>0.01 0.25 0.15</size></box></geometry>
+          <pose>-0.12 0 0.175 0 0 0</pose>
+          <geometry><box><size>0.01 0.25 0.35</size></box></geometry>
           <material><diffuse>0.6 0.4 0.2 1</diffuse></material>
         </visual>
 
         <collision name="wall_left_collision">
-          <pose>0 0.12 0.075 0 0 0</pose>
-          <geometry><box><size>0.25 0.01 0.15</size></box></geometry>
+          <pose>0 0.12 0.175 0 0 0</pose>
+          <geometry><box><size>0.25 0.01 0.35</size></box></geometry>
         </collision>
         <visual name="wall_left_visual">
-          <pose>0 0.12 0.075 0 0 0</pose>
-          <geometry><box><size>0.25 0.01 0.15</size></box></geometry>
+          <pose>0 0.12 0.175 0 0 0</pose>
+          <geometry><box><size>0.25 0.01 0.35</size></box></geometry>
           <material><diffuse>0.6 0.4 0.2 1</diffuse></material>
         </visual>
 
         <collision name="wall_right_collision">
-          <pose>0 -0.12 0.075 0 0 0</pose>
-          <geometry><box><size>0.25 0.01 0.15</size></box></geometry>
+          <pose>0 -0.12 0.175 0 0 0</pose>
+          <geometry><box><size>0.25 0.01 0.35</size></box></geometry>
         </collision>
         <visual name="wall_right_visual">
-          <pose>0 -0.12 0.075 0 0 0</pose>
-          <geometry><box><size>0.25 0.01 0.15</size></box></geometry>
+          <pose>0 -0.12 0.175 0 0 0</pose>
+          <geometry><box><size>0.25 0.01 0.35</size></box></geometry>
           <material><diffuse>0.6 0.4 0.2 1</diffuse></material>
         </visual>
       </link>
@@ -240,7 +242,7 @@ file, at the world origin.-->
     <!--Metal bin, grey.-->
     <model name="bin_metal">
       <static>true</static>
-      <pose>-0.45 0.125 0 0 0 0</pose>
+      <pose>0.7 0.125 0 0 0 0</pose>
       <link name="link">
         <collision name="bottom_collision">
           <pose>0 0 0.005 0 0 0</pose>
@@ -253,42 +255,42 @@ file, at the world origin.-->
         </visual>
 
         <collision name="wall_front_collision">
-          <pose>0.12 0 0.075 0 0 0</pose>
-          <geometry><box><size>0.01 0.25 0.15</size></box></geometry>
+          <pose>0.12 0 0.175 0 0 0</pose>
+          <geometry><box><size>0.01 0.25 0.35</size></box></geometry>
         </collision>
         <visual name="wall_front_visual">
-          <pose>0.12 0 0.075 0 0 0</pose>
-          <geometry><box><size>0.01 0.25 0.15</size></box></geometry>
+          <pose>0.12 0 0.175 0 0 0</pose>
+          <geometry><box><size>0.01 0.25 0.35</size></box></geometry>
           <material><diffuse>0.6 0.6 0.6 1</diffuse></material>
         </visual>
 
         <collision name="wall_back_collision">
-          <pose>-0.12 0 0.075 0 0 0</pose>
-          <geometry><box><size>0.01 0.25 0.15</size></box></geometry>
+          <pose>-0.12 0 0.175 0 0 0</pose>
+          <geometry><box><size>0.01 0.25 0.35</size></box></geometry>
         </collision>
         <visual name="wall_back_visual">
-          <pose>-0.12 0 0.075 0 0 0</pose>
-          <geometry><box><size>0.01 0.25 0.15</size></box></geometry>
+          <pose>-0.12 0 0.175 0 0 0</pose>
+          <geometry><box><size>0.01 0.25 0.35</size></box></geometry>
           <material><diffuse>0.6 0.6 0.6 1</diffuse></material>
         </visual>
 
         <collision name="wall_left_collision">
-          <pose>0 0.12 0.075 0 0 0</pose>
-          <geometry><box><size>0.25 0.01 0.15</size></box></geometry>
+          <pose>0 0.12 0.175 0 0 0</pose>
+          <geometry><box><size>0.25 0.01 0.35</size></box></geometry>
         </collision>
         <visual name="wall_left_visual">
-          <pose>0 0.12 0.075 0 0 0</pose>
-          <geometry><box><size>0.25 0.01 0.15</size></box></geometry>
+          <pose>0 0.12 0.175 0 0 0</pose>
+          <geometry><box><size>0.25 0.01 0.35</size></box></geometry>
           <material><diffuse>0.6 0.6 0.6 1</diffuse></material>
         </visual>
 
         <collision name="wall_right_collision">
-          <pose>0 -0.12 0.075 0 0 0</pose>
-          <geometry><box><size>0.25 0.01 0.15</size></box></geometry>
+          <pose>0 -0.12 0.175 0 0 0</pose>
+          <geometry><box><size>0.25 0.01 0.35</size></box></geometry>
         </collision>
         <visual name="wall_right_visual">
-          <pose>0 -0.12 0.075 0 0 0</pose>
-          <geometry><box><size>0.25 0.01 0.15</size></box></geometry>
+          <pose>0 -0.12 0.175 0 0 0</pose>
+          <geometry><box><size>0.25 0.01 0.35</size></box></geometry>
           <material><diffuse>0.6 0.6 0.6 1</diffuse></material>
         </visual>
       </link>
@@ -297,7 +299,7 @@ file, at the world origin.-->
     <!--Glass bin, green.-->
     <model name="bin_glass">
       <static>true</static>
-      <pose>-0.45 0.375 0 0 0 0</pose>
+      <pose>0.7 0.375 0 0 0 0</pose>
       <link name="link">
         <collision name="bottom_collision">
           <pose>0 0 0.005 0 0 0</pose>
@@ -310,42 +312,42 @@ file, at the world origin.-->
         </visual>
 
         <collision name="wall_front_collision">
-          <pose>0.12 0 0.075 0 0 0</pose>
-          <geometry><box><size>0.01 0.25 0.15</size></box></geometry>
+          <pose>0.12 0 0.175 0 0 0</pose>
+          <geometry><box><size>0.01 0.25 0.35</size></box></geometry>
         </collision>
         <visual name="wall_front_visual">
-          <pose>0.12 0 0.075 0 0 0</pose>
-          <geometry><box><size>0.01 0.25 0.15</size></box></geometry>
+          <pose>0.12 0 0.175 0 0 0</pose>
+          <geometry><box><size>0.01 0.25 0.35</size></box></geometry>
           <material><diffuse>0.2 0.7 0.3 1</diffuse></material>
         </visual>
 
         <collision name="wall_back_collision">
-          <pose>-0.12 0 0.075 0 0 0</pose>
-          <geometry><box><size>0.01 0.25 0.15</size></box></geometry>
+          <pose>-0.12 0 0.175 0 0 0</pose>
+          <geometry><box><size>0.01 0.25 0.35</size></box></geometry>
         </collision>
         <visual name="wall_back_visual">
-          <pose>-0.12 0 0.075 0 0 0</pose>
-          <geometry><box><size>0.01 0.25 0.15</size></box></geometry>
+          <pose>-0.12 0 0.175 0 0 0</pose>
+          <geometry><box><size>0.01 0.25 0.35</size></box></geometry>
           <material><diffuse>0.2 0.7 0.3 1</diffuse></material>
         </visual>
 
         <collision name="wall_left_collision">
-          <pose>0 0.12 0.075 0 0 0</pose>
-          <geometry><box><size>0.25 0.01 0.15</size></box></geometry>
+          <pose>0 0.12 0.175 0 0 0</pose>
+          <geometry><box><size>0.25 0.01 0.35</size></box></geometry>
         </collision>
         <visual name="wall_left_visual">
-          <pose>0 0.12 0.075 0 0 0</pose>
-          <geometry><box><size>0.25 0.01 0.15</size></box></geometry>
+          <pose>0 0.12 0.175 0 0 0</pose>
+          <geometry><box><size>0.25 0.01 0.35</size></box></geometry>
           <material><diffuse>0.2 0.7 0.3 1</diffuse></material>
         </visual>
 
         <collision name="wall_right_collision">
-          <pose>0 -0.12 0.075 0 0 0</pose>
-          <geometry><box><size>0.25 0.01 0.15</size></box></geometry>
+          <pose>0 -0.12 0.175 0 0 0</pose>
+          <geometry><box><size>0.25 0.01 0.35</size></box></geometry>
         </collision>
         <visual name="wall_right_visual">
-          <pose>0 -0.12 0.075 0 0 0</pose>
-          <geometry><box><size>0.25 0.01 0.15</size></box></geometry>
+          <pose>0 -0.12 0.175 0 0 0</pose>
+          <geometry><box><size>0.25 0.01 0.35</size></box></geometry>
           <material><diffuse>0.2 0.7 0.3 1</diffuse></material>
         </visual>
       </link>
