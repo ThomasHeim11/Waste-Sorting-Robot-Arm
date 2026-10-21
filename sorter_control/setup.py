@@ -24,6 +24,7 @@ setup(
     },
     entry_points={
         'console_scripts': [
+            'perception = sorter_control.perception:main',
         ],
     },
 )

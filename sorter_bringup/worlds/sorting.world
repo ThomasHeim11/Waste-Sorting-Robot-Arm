@@ -3,6 +3,8 @@
 lies on, and four bins in a row on the far side of the belt, one per waste
 class. The bin tops sit just below the belt, so the arm only has to reach
 past the belt's far edge to drop an object.
+Four test objects lie on the belt at known positions, for checking
+perception and the camera calibration.
 The robot itself is not in here. It is spawned from the URDF by the launch
 file, at the world origin.-->
 <sdf version="1.8">
@@ -348,6 +350,82 @@ file, at the world origin.-->
         <visual name="wall_right_visual">
           <pose>0 -0.12 0.175 0 0 0</pose>
           <geometry><box><size>0.25 0.01 0.35</size></box></geometry>
+          <material><diffuse>0.2 0.7 0.3 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+
+    <!--Test objects for Phase 3, at known positions on the belt. Used to
+    check perception and the pixel to world mapping. One per waste class,
+    coloured like its bin. Not static, so the gripper can pick them later.-->
+
+    <!--Plastic: blue box, 6 x 6 x 6 cm.-->
+    <model name="obj_plastic">
+      <pose>0.35 -0.30 0.43 0 0 0</pose>
+      <link name="link">
+        <inertial>
+          <mass>0.05</mass>
+          <inertia><ixx>3.0e-5</ixx><iyy>3.0e-5</iyy><izz>3.0e-5</izz></inertia>
+        </inertial>
+        <collision name="collision">
+          <geometry><box><size>0.06 0.06 0.06</size></box></geometry>
+        </collision>
+        <visual name="visual">
+          <geometry><box><size>0.06 0.06 0.06</size></box></geometry>
+          <material><diffuse>0.1 0.3 0.9 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+
+    <!--Paper: brown flat sheet, 10 x 7 x 1 cm.-->
+    <model name="obj_paper">
+      <pose>0.45 -0.10 0.405 0 0 0</pose>
+      <link name="link">
+        <inertial>
+          <mass>0.02</mass>
+          <inertia><ixx>8.3e-6</ixx><iyy>1.7e-5</iyy><izz>2.5e-5</izz></inertia>
+        </inertial>
+        <collision name="collision">
+          <geometry><box><size>0.10 0.07 0.01</size></box></geometry>
+        </collision>
+        <visual name="visual">
+          <geometry><box><size>0.10 0.07 0.01</size></box></geometry>
+          <material><diffuse>0.6 0.4 0.2 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+
+    <!--Metal: grey can, standing, 6.6 cm wide and 12 cm tall.-->
+    <model name="obj_metal">
+      <pose>0.35 0.10 0.46 0 0 0</pose>
+      <link name="link">
+        <inertial>
+          <mass>0.05</mass>
+          <inertia><ixx>7.4e-5</ixx><iyy>7.4e-5</iyy><izz>2.7e-5</izz></inertia>
+        </inertial>
+        <collision name="collision">
+          <geometry><cylinder><radius>0.033</radius><length>0.12</length></cylinder></geometry>
+        </collision>
+        <visual name="visual">
+          <geometry><cylinder><radius>0.033</radius><length>0.12</length></cylinder></geometry>
+          <material><diffuse>0.6 0.6 0.6 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+
+    <!--Glass: green jar, standing, 7 cm wide and 15 cm tall.-->
+    <model name="obj_glass">
+      <pose>0.45 0.30 0.475 0 0 0</pose>
+      <link name="link">
+        <inertial>
+          <mass>0.2</mass>
+          <inertia><ixx>4.4e-4</ixx><iyy>4.4e-4</iyy><izz>1.2e-4</izz></inertia>
+        </inertial>
+        <collision name="collision">
+          <geometry><cylinder><radius>0.035</radius><length>0.15</length></cylinder></geometry>
+        </collision>
+        <visual name="visual">
+          <geometry><cylinder><radius>0.035</radius><length>0.15</length></cylinder></geometry>
           <material><diffuse>0.2 0.7 0.3 1</diffuse></material>
         </visual>
       </link>

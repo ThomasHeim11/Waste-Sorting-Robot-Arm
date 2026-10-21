@@ -39,10 +39,12 @@ torso is fixed to the world at the origin.-->
 <node pkg="ros_gz_sim" exec="create"
     args="-topic robot_description -name sorter"/>
 
-<!--Only the clock needs bridging. The joints go through ros2_control,
-not the bridge.-->
+<!--Clock, plus the camera image and its calibration. The joints go
+through ros2_control, not the bridge.-->
 <node pkg="ros_gz_bridge" exec="parameter_bridge"
-    args="/clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock"/>
+    args="/clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock
+          /camera/image@sensor_msgs/msg/Image[gz.msgs.Image
+          /camera/camera_info@sensor_msgs/msg/CameraInfo[gz.msgs.CameraInfo"/>
 
 <!--Starts the two controllers from controllers.yaml inside the
 controller_manager that gz_ros2_control runs. The spawners wait until it
