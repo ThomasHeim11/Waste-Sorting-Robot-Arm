@@ -9,8 +9,15 @@
     <!--JOINTS: When a joint is specified, the child link of that joint (which will always exist) is automatically included-->
     <!--CHAINS: When a chain is specified, all the links along the chain (including endpoints) are included in the group. Additionally, all the joints that are parents to included links are also included. This means that joints along the chain and the parent joint of the base link are included in the group-->
     <!--SUBGROUPS: Groups can also be formed by referencing to already defined group names-->
+    <!--The arm ends at grasp_point (between the fingertips), so MoveIt can
+    move that point straight to an object.-->
     <group name="arm">
-        <chain base_link="base_link" tip_link="tool0"/>
+        <chain base_link="base_link" tip_link="grasp_point"/>
+    </group>
+    <!--The own parallel gripper: its two sliding finger joints.-->
+    <group name="gripper">
+        <joint name="left_finger_joint"/>
+        <joint name="right_finger_joint"/>
     </group>
     <!--GROUP STATES: Purpose: Define a named state for a particular group, in terms of joint values. This is useful to define states like 'folded arms'-->
     <group_state name="home" group="arm">
@@ -21,6 +28,18 @@
         <joint name="wrist_2_joint" value="0"/>
         <joint name="wrist_3_joint" value="0"/>
     </group_state>
+    <!--Gripper open: each finger 5 cm from the centre, a 10 cm gap.-->
+    <group_state name="open" group="gripper">
+        <joint name="left_finger_joint" value="0.05"/>
+        <joint name="right_finger_joint" value="0.05"/>
+    </group_state>
+    <!--Gripper closed: the fingers meet in the middle.-->
+    <group_state name="closed" group="gripper">
+        <joint name="left_finger_joint" value="0.0"/>
+        <joint name="right_finger_joint" value="0.0"/>
+    </group_state>
+    <!--END EFFECTOR: the gripper, at the end of the arm.-->
+    <end_effector name="gripper" parent_link="grasp_point" group="gripper" parent_group="arm"/>
     <!--DISABLE COLLISIONS: By default it is assumed that any link of the robot could potentially come into collision with any other link in the robot. This tag disables collision checking between a specified pair of links. -->
     <disable_collisions link1="base_link_inertia" link2="shoulder_link" reason="Adjacent"/>
     <disable_collisions link1="base_link_inertia" link2="torso_link" reason="Adjacent"/>
@@ -32,4 +51,13 @@
     <disable_collisions link1="wrist_1_link" link2="wrist_2_link" reason="Adjacent"/>
     <disable_collisions link1="wrist_1_link" link2="wrist_3_link" reason="Never"/>
     <disable_collisions link1="wrist_2_link" link2="wrist_3_link" reason="Adjacent"/>
+    <!--Gripper, written by hand from its geometry: only pairs that are
+    connected, or can never touch, are switched off. The gripper is still
+    checked against the rest of the arm, the torso and the world.-->
+    <disable_collisions link1="gripper_base" link2="wrist_3_link" reason="Adjacent"/>
+    <disable_collisions link1="gripper_base" link2="left_finger" reason="Adjacent"/>
+    <disable_collisions link1="gripper_base" link2="right_finger" reason="Adjacent"/>
+    <disable_collisions link1="left_finger" link2="right_finger" reason="Never"/>
+    <disable_collisions link1="left_finger" link2="wrist_3_link" reason="Never"/>
+    <disable_collisions link1="right_finger" link2="wrist_3_link" reason="Never"/>
 </robot>
