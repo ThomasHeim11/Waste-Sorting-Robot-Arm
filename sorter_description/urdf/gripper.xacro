@@ -1,0 +1,97 @@
+<?xml version="1.0"?>
+<!--Own two-finger parallel gripper, mounted on the arm's tool flange.
+Built from simple boxes. Both fingers slide straight towards each other
+(prismatic joints), so the fingers stay parallel and the opening width
+maps directly to the joint positions: width = 2 x finger position.-->
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <!--Sizes in metres, masses in kg. The tool frame's z axis points out of
+  the flange, so the fingers hang along +z and slide along y.-->
+  <xacro:property name="base_x" value="0.05"/>
+  <xacro:property name="base_y" value="0.14"/>
+  <xacro:property name="base_z" value="0.04"/>
+  <xacro:property name="base_mass" value="0.3"/>
+
+  <xacro:property name="finger_x" value="0.02"/>
+  <xacro:property name="finger_y" value="0.01"/>
+  <xacro:property name="finger_z" value="0.08"/>
+  <xacro:property name="finger_mass" value="0.05"/>
+
+  <!--Each finger moves from 0 (closed) to 0.05 m, so the gap between
+  the fingers goes from 0 to 10 cm.-->
+  <xacro:property name="finger_travel" value="0.05"/>
+
+  <!--Solid box inertia: I = m/12 * (a^2 + b^2).-->
+  <xacro:macro name="box_inertial" params="m x y z">
+    <inertial>
+      <mass value="${m}"/>
+      <inertia ixx="${m / 12 * (y * y + z * z)}" ixy="0" ixz="0"
+               iyy="${m / 12 * (x * x + z * z)}" iyz="0"
+               izz="${m / 12 * (x * x + y * y)}"/>
+    </inertial>
+  </xacro:macro>
+
+  <!--One finger. side = 1 for the left finger, -1 for the right. The
+  box is shifted so its inner face is at the joint, which makes the
+  joint position equal the distance from the centre to the inner face.-->
+  <xacro:macro name="finger" params="prefix name side">
+    <link name="${prefix}${name}_finger">
+      <visual>
+        <origin xyz="0 ${side * finger_y / 2} ${finger_z / 2}"/>
+        <geometry><box size="${finger_x} ${finger_y} ${finger_z}"/></geometry>
+        <material name="gripper_grey"><color rgba="0.3 0.3 0.3 1"/></material>
+      </visual>
+      <collision>
+        <origin xyz="0 ${side * finger_y / 2} ${finger_z / 2}"/>
+        <geometry><box size="${finger_x} ${finger_y} ${finger_z}"/></geometry>
+      </collision>
+      <xacro:box_inertial m="${finger_mass}" x="${finger_x}" y="${finger_y}" z="${finger_z}"/>
+    </link>
+
+    <!--Slides along y, outward from the centre: +y for the left finger,
+    -y for the right one. Starts at the bottom face of the base.-->
+    <joint name="${prefix}${name}_finger_joint" type="prismatic">
+      <parent link="${prefix}gripper_base"/>
+      <child link="${prefix}${name}_finger"/>
+      <origin xyz="0 0 ${base_z}"/>
+      <axis xyz="0 ${side} 0"/>
+      <limit lower="0" upper="${finger_travel}" effort="50" velocity="0.1"/>
+    </joint>
+  </xacro:macro>
+
+  <xacro:macro name="parallel_gripper" params="prefix parent">
+
+    <!--The base plate the fingers slide on, fixed to the flange.-->
+    <link name="${prefix}gripper_base">
+      <visual>
+        <origin xyz="0 0 ${base_z / 2}"/>
+        <geometry><box size="${base_x} ${base_y} ${base_z}"/></geometry>
+        <material name="gripper_dark"><color rgba="0.15 0.15 0.15 1"/></material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 ${base_z / 2}"/>
+        <geometry><box size="${base_x} ${base_y} ${base_z}"/></geometry>
+      </collision>
+      <xacro:box_inertial m="${base_mass}" x="${base_x}" y="${base_y}" z="${base_z}"/>
+    </link>
+
+    <joint name="${prefix}gripper_base_joint" type="fixed">
+      <parent link="${parent}"/>
+      <child link="${prefix}gripper_base"/>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+    </joint>
+
+    <xacro:finger prefix="${prefix}" name="left" side="1"/>
+    <xacro:finger prefix="${prefix}" name="right" side="-1"/>
+
+    <!--The point the arm aims at when grasping: centred between the
+    fingers, 2 cm above the fingertips.-->
+    <link name="${prefix}grasp_point"/>
+    <joint name="${prefix}grasp_point_joint" type="fixed">
+      <parent link="${prefix}gripper_base"/>
+      <child link="${prefix}grasp_point"/>
+      <origin xyz="0 0 ${base_z + finger_z - 0.02}"/>
+    </joint>
+
+  </xacro:macro>
+</robot>

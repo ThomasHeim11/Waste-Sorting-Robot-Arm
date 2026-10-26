@@ -37,6 +37,10 @@ parts together: the torso, and a UR5e arm standing on it.-->
     <origin xyz="0 0 ${torso_z}" rpy="0 0 0"/>
   </xacro:ur_robot>
 
+  <!--Own two-finger parallel gripper on the tool flange.-->
+  <xacro:include filename="gripper.xacro"/>
+  <xacro:parallel_gripper prefix="" parent="tool0"/>
+
   <!--Overhead camera, 0.9 m above the belt centre, looking down.-->
   <xacro:include filename="camera.xacro"/>
   <xacro:overhead_camera x="0.4" y="0" z="1.3"/>
