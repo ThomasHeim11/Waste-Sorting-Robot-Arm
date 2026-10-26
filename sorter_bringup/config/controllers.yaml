@@ -12,6 +12,11 @@ controller_manager:
     joint_trajectory_controller:
       type: joint_trajectory_controller/JointTrajectoryController
 
+    # Opens and closes the gripper. Same controller type as the arm, so
+    # both are driven the same way (a FollowJointTrajectory action).
+    gripper_controller:
+      type: joint_trajectory_controller/JointTrajectoryController
+
 joint_trajectory_controller:
   ros__parameters:
     joints:
@@ -23,3 +28,11 @@ joint_trajectory_controller:
       - wrist_3_joint
     command_interfaces: [position]           # we send angles
     state_interfaces: [position, velocity]   # we read angles and speeds
+
+gripper_controller:
+  ros__parameters:
+    joints:
+      - left_finger_joint
+      - right_finger_joint
+    command_interfaces: [position]           # we send finger positions
+    state_interfaces: [position, velocity]   # we read positions and speeds

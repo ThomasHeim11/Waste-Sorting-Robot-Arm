@@ -18,6 +18,24 @@ that runs it.-->
       <!--The six joints, each with position/velocity/effort interfaces
       and a starting angle.-->
       <xacro:ur_joint_control_description tf_prefix="${tf_prefix}"/>
+
+      <!--The gripper's two finger joints. We send a position (how far
+      each finger is from the centre, in metres) and read position and
+      speed back. They start fully open (0.05 m each, 10 cm gap).-->
+      <joint name="${tf_prefix}left_finger_joint">
+        <command_interface name="position"/>
+        <state_interface name="position">
+          <param name="initial_value">0.05</param>
+        </state_interface>
+        <state_interface name="velocity"/>
+      </joint>
+      <joint name="${tf_prefix}right_finger_joint">
+        <command_interface name="position"/>
+        <state_interface name="position">
+          <param name="initial_value">0.05</param>
+        </state_interface>
+        <state_interface name="velocity"/>
+      </joint>
     </ros2_control>
 
     <!--Loads gz_ros2_control into Gazebo. It reads the tag above and starts

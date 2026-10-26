@@ -46,13 +46,16 @@ through ros2_control, not the bridge.-->
           /camera/image@sensor_msgs/msg/Image[gz.msgs.Image
           /camera/camera_info@sensor_msgs/msg/CameraInfo[gz.msgs.CameraInfo"/>
 
-<!--Starts the two controllers from controllers.yaml inside the
+<!--Starts the three controllers from controllers.yaml (joint states,
+arm and gripper) inside the
 controller_manager that gz_ros2_control runs. The spawners wait until it
 is up.-->
 <node pkg="controller_manager" exec="spawner"
     args="joint_state_broadcaster"/>
 <node pkg="controller_manager" exec="spawner"
     args="joint_trajectory_controller"/>
+<node pkg="controller_manager" exec="spawner"
+    args="gripper_controller"/>
 
 <!--MoveIt: move_group plans and sends trajectories to
 joint_trajectory_controller. RViz gets the MotionPlanning panel.

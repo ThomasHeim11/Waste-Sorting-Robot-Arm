@@ -357,7 +357,9 @@ file, at the world origin.-->
 
     <!--Test objects for Phase 3, at known positions on the belt. Used to
     check perception and the pixel to world mapping. One per waste class,
-    coloured like its bin. Not static, so the gripper can pick them later.-->
+    coloured like its bin. Not static, so the gripper can pick them later.
+    All test objects get friction 1.0, the same as the fingertips, so a
+    grasp can hold them.-->
 
     <!--Plastic: blue box, 6 x 6 x 6 cm.-->
     <model name="obj_plastic">
@@ -369,6 +371,9 @@ file, at the world origin.-->
         </inertial>
         <collision name="collision">
           <geometry><box><size>0.06 0.06 0.06</size></box></geometry>
+          <surface>
+            <friction><ode><mu>1.0</mu><mu2>1.0</mu2></ode></friction>
+          </surface>
         </collision>
         <visual name="visual">
           <geometry><box><size>0.06 0.06 0.06</size></box></geometry>
@@ -377,19 +382,23 @@ file, at the world origin.-->
       </link>
     </model>
 
-    <!--Paper: brown flat sheet, 10 x 7 x 1 cm.-->
+    <!--Paper: small brown cardboard box, 10 x 7 x 4 cm. A box rather than
+    a flat sheet, so the gripper's fingers can get around it.-->
     <model name="obj_paper">
-      <pose>0.45 -0.10 0.405 0 0 0</pose>
+      <pose>0.45 -0.10 0.42 0 0 0</pose>
       <link name="link">
         <inertial>
-          <mass>0.02</mass>
-          <inertia><ixx>8.3e-6</ixx><iyy>1.7e-5</iyy><izz>2.5e-5</izz></inertia>
+          <mass>0.03</mass>
+          <inertia><ixx>1.6e-5</ixx><iyy>2.9e-5</iyy><izz>3.7e-5</izz></inertia>
         </inertial>
         <collision name="collision">
-          <geometry><box><size>0.10 0.07 0.01</size></box></geometry>
+          <geometry><box><size>0.10 0.07 0.04</size></box></geometry>
+          <surface>
+            <friction><ode><mu>1.0</mu><mu2>1.0</mu2></ode></friction>
+          </surface>
         </collision>
         <visual name="visual">
-          <geometry><box><size>0.10 0.07 0.01</size></box></geometry>
+          <geometry><box><size>0.10 0.07 0.04</size></box></geometry>
           <material><diffuse>0.6 0.4 0.2 1</diffuse></material>
         </visual>
       </link>
@@ -405,6 +414,9 @@ file, at the world origin.-->
         </inertial>
         <collision name="collision">
           <geometry><cylinder><radius>0.033</radius><length>0.12</length></cylinder></geometry>
+          <surface>
+            <friction><ode><mu>1.0</mu><mu2>1.0</mu2></ode></friction>
+          </surface>
         </collision>
         <visual name="visual">
           <geometry><cylinder><radius>0.033</radius><length>0.12</length></cylinder></geometry>
@@ -423,6 +435,9 @@ file, at the world origin.-->
         </inertial>
         <collision name="collision">
           <geometry><cylinder><radius>0.035</radius><length>0.15</length></cylinder></geometry>
+          <surface>
+            <friction><ode><mu>1.0</mu><mu2>1.0</mu2></ode></friction>
+          </surface>
         </collision>
         <visual name="visual">
           <geometry><cylinder><radius>0.035</radius><length>0.15</length></cylinder></geometry>
