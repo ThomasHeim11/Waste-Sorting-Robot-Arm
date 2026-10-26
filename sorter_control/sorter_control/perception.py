@@ -21,12 +21,15 @@ ROS parameters:
 
 import cv2
 from cv_bridge import CvBridge
+from geometry_msgs.msg import PointStamped
+from image_geometry import PinholeCameraModel
 import numpy as np
 import rclpy
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.time import Time
 from sensor_msgs.msg import CameraInfo, Image
+from tf2_geometry_msgs import do_transform_point
 from tf2_ros import Buffer, TransformException, TransformListener
 
 # HSV range for each class, measured from the camera image.
@@ -59,8 +62,9 @@ class Perception(Node):
         self.bridge = CvBridge()
         self.create_subscription(Image, '/camera/image', self.on_image, 10)
 
-        # Lens data: focal length and image centre, in pixels.
-        self.camera_matrix = None
+        # The camera's lens model, filled in from the first camera_info.
+        self.camera_model = PinholeCameraModel()
+        self.has_camera_info = False
         self.create_subscription(
             CameraInfo, '/camera/camera_info', self.on_camera_info, 10)
 
@@ -72,9 +76,9 @@ class Perception(Node):
         self.debug_pub = self.create_publisher(Image, '/perception/debug', 10)
 
     def on_camera_info(self, msg):
-        """Store the camera matrix K from the lens data."""
-        # K is a 3x3 matrix, sent as a flat list of 9 numbers.
-        self.camera_matrix = np.array(msg.k).reshape(3, 3)
+        """Load the camera's lens data into the camera model."""
+        self.camera_model.from_camera_info(msg)
+        self.has_camera_info = True
 
     def pixel_to_world(self, u, v, camera):
         """
@@ -82,6 +86,7 @@ class Perception(Node):
 
         Assumes the camera looks straight down and the point lies on the
         belt plane. Tall objects therefore come out shifted outward.
+        Uses ROS's camera model for the ray and TF for the rotation.
 
         Parameters
         ----------
@@ -98,20 +103,22 @@ class Perception(Node):
             The (x, y) position on the belt, in metres.
 
         """
-        fx = self.camera_matrix[0, 0]
-        cx, cy = self.camera_matrix[0, 2], self.camera_matrix[1, 2]
-        t = camera.transform.translation
+        # Direction of the pixel's ray, in the camera's optical frame.
+        ray = self.camera_model.project_pixel_to_3d_ray((u, v))
 
-        # The camera looks straight down, so every pixel covers the same
-        # distance on the belt: its height above the belt / focal length.
-        height = t.z - self.get_parameter('belt_z').value
-        metres_per_pixel = height / fx
+        # The camera looks straight down, so the belt is `height` metres
+        # away along the ray's z. Stretch the ray to that distance.
+        belt_z = self.get_parameter('belt_z').value
+        height = camera.transform.translation.z - belt_z
+        scale = height / ray[2]
+        point = PointStamped()
+        point.point.x = ray[0] * scale
+        point.point.y = ray[1] * scale
+        point.point.z = ray[2] * scale
 
-        # Pixels from the image centre, turned into metres. From TF:
-        # image right is world -y, and image down is world -x.
-        x = t.x - (v - cy) * metres_per_pixel
-        y = t.y - (u - cx) * metres_per_pixel
-        return x, y
+        # From the camera frame into the world frame. TF does the rotation.
+        world = do_transform_point(point, camera).point
+        return world.x, world.y
 
     def on_image(self, msg):
         """Find the objects in one image, log them and publish the debug image."""
@@ -124,7 +131,7 @@ class Perception(Node):
 
         # Calibration needs the lens data and the camera's pose first.
         # The image says which frame it was taken in: camera_optical_frame.
-        if self.camera_matrix is None:
+        if not self.has_camera_info:
             return
         try:
             camera = self.tf_buffer.lookup_transform(
