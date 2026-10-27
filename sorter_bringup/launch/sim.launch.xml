@@ -17,11 +17,13 @@ sorter_description, everything else in sorter_bringup.-->
 <let name="world_path" value="$(var bringup_share)/worlds/sorting.world"/>
 <let name="controllers_path" value="$(var bringup_share)/config/controllers.yaml"/>
 
-<!--gz_server computes the physics, gz_client draws it. Both use ogre2.
-The window is drawn on the CPU (Mesa llvmpipe), since the VMware GPU
-driver makes it flicker; the server and camera still use the GPU.-->
+<!--gz_server computes the physics and renders the camera, gz_client draws
+the window. Both use ogre2, drawn on the CPU (Mesa llvmpipe): on the VMware
+GPU, ogre2 gave blank camera frames, no depth image and a flickering window.-->
 <executable cmd="gz sim -s -r $(var world_path)"
-            name="gz_server" output="screen"/>
+            name="gz_server" output="screen">
+    <env name="LIBGL_ALWAYS_SOFTWARE" value="1"/>
+</executable>
 <executable cmd="gz sim -g" name="gz_client"
             output="screen" unless="$(var headless)">
     <env name="LIBGL_ALWAYS_SOFTWARE" value="1"/>
@@ -42,11 +44,12 @@ torso is fixed to the world at the origin.-->
 <node pkg="ros_gz_sim" exec="create"
     args="-topic robot_description -name sorter"/>
 
-<!--Clock, plus the camera image and its calibration. The joints go
-through ros2_control, not the bridge.-->
+<!--Clock, plus the camera's colour image, depth image and calibration.
+The joints go through ros2_control, not the bridge.-->
 <node pkg="ros_gz_bridge" exec="parameter_bridge"
     args="/clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock
           /camera/image@sensor_msgs/msg/Image[gz.msgs.Image
+          /camera/depth_image@sensor_msgs/msg/Image[gz.msgs.Image
           /camera/camera_info@sensor_msgs/msg/CameraInfo[gz.msgs.CameraInfo"/>
 
 <!--Starts the three controllers from controllers.yaml (joint states,
