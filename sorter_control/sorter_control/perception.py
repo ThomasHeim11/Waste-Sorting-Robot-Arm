@@ -1,21 +1,26 @@
 """
-Find the waste objects on the belt in the overhead camera image.
+Find the waste objects on the belt in the overhead RGB-D camera image.
 
 Each object is found by its colour (HSV threshold) and outlined
-(contour). Its centre pixel is then turned into a world position on the
-belt (camera calibration), and the smallest rotated rectangle around it
+(contour). The depth image then gives its top surface: how far away it
+is, and which part of the outline is the top (not the side). The top's
+centre pixel and distance are turned into a world position (camera
+calibration), and the smallest rotated rectangle around the top
 (minAreaRect) gives its size and angle. For each object it reports the
-class, the world position, the size and the angle.
+class, the world position, the size, the height and the angle.
 
 Subscribes:
-    /camera/image (sensor_msgs/Image): the overhead camera image.
+    /camera/image (sensor_msgs/Image): the colour image.
+    /camera/depth_image (sensor_msgs/Image): the distance along the
+        camera's optical axis for each pixel (m, 32FC1).
     /camera/camera_info (sensor_msgs/CameraInfo): the camera's lens data.
 
 Publishes:
     /perception/debug (sensor_msgs/Image): the image with the found
-        objects outlined and labelled.
+        objects outlined (red) and their tops outlined (green).
     /perception/detections (vision_msgs/Detection3DArray): one detection
-        per object, with its class and position in the world frame.
+        per object, with its class, position, size and angle in the world
+        frame.
 
 ROS parameters:
     belt_row_min, belt_row_max (int): the image rows that show the belt.
@@ -28,6 +33,7 @@ import cv2
 from cv_bridge import CvBridge
 from geometry_msgs.msg import PointStamped
 from image_geometry import PinholeCameraModel
+from message_filters import ApproximateTimeSynchronizer, Subscriber
 import numpy as np
 import rclpy
 from rclpy.executors import ExternalShutdownException
@@ -50,6 +56,10 @@ CLASSES = {
 # Blobs smaller than this (in pixels) are noise, not objects.
 MIN_AREA = 200
 
+# Pixels within this distance (m) of the object's nearest point count as
+# its top surface. The rest of the outline is its side.
+TOP_TOLERANCE = 0.01
+
 
 class Perception(Node):
     """Detect, classify and locate the objects on the belt."""
@@ -66,7 +76,13 @@ class Perception(Node):
         self.declare_parameter('belt_z', 0.4)
 
         self.bridge = CvBridge()
-        self.create_subscription(Image, '/camera/image', self.on_image, 10)
+
+        # Colour and depth images from the same camera. The synchronizer
+        # pairs the two that were taken at the same time.
+        colour = Subscriber(self, Image, '/camera/image')
+        depth = Subscriber(self, Image, '/camera/depth_image')
+        self.sync = ApproximateTimeSynchronizer([colour, depth], 10, 0.05)
+        self.sync.registerCallback(self.on_images)
 
         # The camera's lens model, filled in from the first camera_info.
         self.camera_model = PinholeCameraModel()
@@ -90,67 +106,53 @@ class Perception(Node):
         self.camera_model.from_camera_info(msg)
         self.has_camera_info = True
 
-    def make_detection(self, name, x, y, length, width, yaw, header):
+    def make_detection(self, name, x, y, top_z, length, width, yaw, header):
         """
         Return one found object as a Detection3D.
 
-        The bounding box's x axis runs along the object's long side, so
-        the gripper closes along its y axis. The position is on the belt
-        surface and the height is zero until the depth camera gives the
-        object's real height.
+        The bounding box sits on the belt and reaches up to the object's
+        top, so its centre is halfway up. Its x axis runs along the
+        object's long side, so the gripper closes along its y axis.
         """
+        belt_z = self.get_parameter('belt_z').value
+
         # Class and position. HSV thresholding gives no confidence, so the
-        # score is always 1.0.
+        # score is always 1.0. The centre is halfway between belt and top.
         hypothesis = ObjectHypothesisWithPose()
         hypothesis.hypothesis.class_id = name
         hypothesis.hypothesis.score = 1.0
         hypothesis.pose.pose.position.x = x
         hypothesis.pose.pose.position.y = y
-        hypothesis.pose.pose.position.z = self.get_parameter('belt_z').value
+        hypothesis.pose.pose.position.z = (top_z + belt_z) / 2
 
         # Turned yaw radians around the world z axis, as a quaternion.
         hypothesis.pose.pose.orientation.z = math.sin(yaw / 2)
         hypothesis.pose.pose.orientation.w = math.cos(yaw / 2)
 
+        # Long side, short side, and the height from the belt to the top.
         detection = Detection3D()
         detection.header = header
         detection.results.append(hypothesis)
         detection.bbox.center = hypothesis.pose.pose
         detection.bbox.size.x = length
         detection.bbox.size.y = width
+        detection.bbox.size.z = top_z - belt_z
         return detection
 
-    def pixel_to_world(self, u, v, camera):
+    def pixel_to_world(self, u, v, depth, camera):
         """
-        Return the world (x, y) on the belt under a pixel.
+        Return the world (x, y, z) that a pixel sees at a given depth.
 
-        Assumes the camera looks straight down and the point lies on the
-        belt plane. Tall objects therefore come out shifted outward.
-        Uses ROS's camera model for the ray and TF for the rotation.
-
-        Parameters
-        ----------
-        u : float
-            Pixel column, counted from the left of the image.
-        v : float
-            Pixel row, counted from the top of the image.
-        camera : geometry_msgs/TransformStamped
-            The camera's pose in the world frame, from TF.
-
-        Returns
-        -------
-        tuple of float
-            The (x, y) position on the belt, in metres.
-
+        The depth is the distance along the camera's optical axis, as in
+        the depth image. Uses ROS's camera model for the pixel's ray and TF
+        for the camera's pose.
         """
         # Direction of the pixel's ray, in the camera's optical frame.
         ray = self.camera_model.project_pixel_to_3d_ray((u, v))
 
-        # The camera looks straight down, so the belt is `height` metres
-        # away along the ray's z. Stretch the ray to that distance.
-        belt_z = self.get_parameter('belt_z').value
-        height = camera.transform.translation.z - belt_z
-        scale = height / ray[2]
+        # Stretch the ray until its z (along the optical axis) equals the
+        # depth.
+        scale = depth / ray[2]
         point = PointStamped()
         point.point.x = ray[0] * scale
         point.point.y = ray[1] * scale
@@ -158,21 +160,46 @@ class Perception(Node):
 
         # From the camera frame into the world frame. TF does the rotation.
         world = do_transform_point(point, camera).point
-        return world.x, world.y
+        return world.x, world.y, world.z
 
-    def measure(self, contour, camera):
+    def top_surface(self, contour, depth):
         """
-        Return the object's size and angle on the belt.
+        Return the outline and the depth of an object's top surface.
 
-        Fits the smallest rotated rectangle around the contour
-        (minAreaRect) and turns its corners into world positions, so the
-        size is in metres and the angle is in the world frame. Tall
-        objects come out a bit too big, since their top is closer to the
-        camera than the belt is.
+        From above, a tall object shows its top and part of its side
+        (perspective). Only the top is wanted: it is the part nearest the
+        camera. Returns None if the outline has no valid depth.
         """
-        # The rectangle's four corners, from pixels to the world.
+        # Which pixels are inside the object's outline, with a valid depth.
+        mask = np.zeros(depth.shape, np.uint8)
+        cv2.drawContours(mask, [contour], -1, 255, cv2.FILLED)
+        inside = (mask > 0) & np.isfinite(depth)
+        if not inside.any():
+            return None
+
+        # The top: pixels within TOP_TOLERANCE of the nearest one. Simulated
+        # depth has no noise, so the single nearest pixel is safe here.
+        nearest = depth[inside].min()
+        top = (inside & (depth < nearest + TOP_TOLERANCE)).astype(np.uint8)
+
+        # The top's outline (its largest blob) and its median depth.
+        outlines, _ = cv2.findContours(
+            top, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        outline = max(outlines, key=cv2.contourArea)
+        return outline, float(np.median(depth[top > 0]))
+
+    def measure(self, contour, depth, camera):
+        """
+        Return the object's length, width (m) and yaw (rad) on the belt.
+
+        Fits the smallest rotated rectangle around the top's outline
+        (minAreaRect) and turns its corners into world positions at the
+        top's depth, so the size is in metres and the yaw is the long
+        side's angle around the world z axis.
+        """
+        # The rectangle's four corners, from pixels to the world (x, y).
         rect = cv2.minAreaRect(contour)
-        corners = [self.pixel_to_world(float(u), float(v), camera)
+        corners = [self.pixel_to_world(float(u), float(v), depth, camera)[:2]
                    for u, v in cv2.boxPoints(rect)]
 
         # Two sides of the rectangle that meet at a corner. Make side_a
@@ -195,9 +222,11 @@ class Perception(Node):
             yaw += math.pi
         return length, width, yaw
 
-    def on_image(self, msg):
-        """Find the objects in one image, log and publish them."""
+    def on_images(self, msg, depth_msg):
+        """Find the objects in one colour and depth pair, log and publish them."""
         frame = self.bridge.imgmsg_to_cv2(msg, desired_encoding='bgr8')
+        # Distance along the optical axis for each pixel (m).
+        depth = self.bridge.imgmsg_to_cv2(depth_msg, desired_encoding='32FC1')
 
         # The VM's renderer sometimes sends an empty frame (one flat
         # colour). Skip it and wait for the next one.
@@ -242,25 +271,39 @@ class Perception(Node):
                 area = cv2.contourArea(contour)
                 if area < MIN_AREA:
                     continue
-                # The centre of the blob, from its image moments.
-                m = cv2.moments(contour)
+
+                # The object's top: its outline and distance from the camera.
+                top = self.top_surface(contour, depth)
+                if top is None:
+                    continue
+                top_outline, top_depth = top
+
+                # The centre of the top, from its image moments.
+                m = cv2.moments(top_outline)
+                if m['m00'] == 0:
+                    continue
                 u = m['m10'] / m['m00']
                 v = m['m01'] / m['m00']
-                x, y = self.pixel_to_world(u, v, camera)
-                length, width, yaw = self.measure(contour, camera)
-                objects.append((name, x, y, width, yaw))
-                detections.detections.append(self.make_detection(
-                    name, x, y, length, width, yaw, detections.header))
 
-                # Outline and label the object in the debug image.
+                # Centre, size and angle in the world, at the top's depth.
+                x, y, top_z = self.pixel_to_world(u, v, top_depth, camera)
+                length, width, yaw = self.measure(top_outline, top_depth, camera)
+                height = top_z - self.get_parameter('belt_z').value
+                objects.append((name, x, y, height, width, yaw))
+                detections.detections.append(self.make_detection(
+                    name, x, y, top_z, length, width, yaw, detections.header))
+
+                # Outline the object (red) and its top (green), and label it.
                 cv2.drawContours(frame, [contour], -1, (0, 0, 255), 2)
+                cv2.drawContours(frame, [top_outline], -1, (0, 255, 0), 1)
                 cv2.putText(frame, name, (int(u) - 20, int(v)),
                             cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1)
 
         # One log line for all objects, at most every 2 seconds.
         text = ', '.join(
-            f'{n} ({x:.3f}, {y:.3f}) m {w * 100:.1f} cm {math.degrees(a):.0f} deg'
-            for n, x, y, w, a in objects)
+            f'{n} ({x:.3f}, {y:.3f}) m, {h * 100:.1f} cm high, '
+            f'{w * 100:.1f} cm wide, {math.degrees(a):.0f} deg'
+            for n, x, y, h, w, a in objects)
         self.get_logger().info(f'{len(objects)} objects: {text}',
                                throttle_duration_sec=2.0)
 
