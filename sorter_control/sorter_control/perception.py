@@ -3,8 +3,9 @@ Find the waste objects on the belt in the overhead camera image.
 
 Each object is found by its colour (HSV threshold) and outlined
 (contour). Its centre pixel is then turned into a world position on the
-belt (camera calibration). For each object it reports the class, the
-world position and the area in pixels.
+belt (camera calibration), and the smallest rotated rectangle around it
+(minAreaRect) gives its size and angle. For each object it reports the
+class, the world position, the size and the angle.
 
 Subscribes:
     /camera/image (sensor_msgs/Image): the overhead camera image.
@@ -20,6 +21,8 @@ ROS parameters:
     belt_row_min, belt_row_max (int): the image rows that show the belt.
     belt_z (float): height of the belt surface in the world frame (m).
 """
+
+import math
 
 import cv2
 from cv_bridge import CvBridge
@@ -87,28 +90,14 @@ class Perception(Node):
         self.camera_model.from_camera_info(msg)
         self.has_camera_info = True
 
-    def make_detection(self, name, x, y, header):
+    def make_detection(self, name, x, y, length, width, yaw, header):
         """
         Return one found object as a Detection3D.
 
-        The position is on the belt surface for now. The depth camera will
-        give the object's real height later, and minAreaRect its angle and
-        size, so the bounding box size is left at zero until then.
-
-        Parameters
-        ----------
-        name : str
-            The object's class, a key in CLASSES.
-        x, y : float
-            The object's position on the belt in the world frame (m).
-        header : std_msgs/Header
-            The time and frame (world) of the detection.
-
-        Returns
-        -------
-        vision_msgs/Detection3D
-            The object, with its class and position.
-
+        The bounding box's x axis runs along the object's long side, so
+        the gripper closes along its y axis. The position is on the belt
+        surface and the height is zero until the depth camera gives the
+        object's real height.
         """
         # Class and position. HSV thresholding gives no confidence, so the
         # score is always 1.0.
@@ -119,10 +108,16 @@ class Perception(Node):
         hypothesis.pose.pose.position.y = y
         hypothesis.pose.pose.position.z = self.get_parameter('belt_z').value
 
+        # Turned yaw radians around the world z axis, as a quaternion.
+        hypothesis.pose.pose.orientation.z = math.sin(yaw / 2)
+        hypothesis.pose.pose.orientation.w = math.cos(yaw / 2)
+
         detection = Detection3D()
         detection.header = header
         detection.results.append(hypothesis)
         detection.bbox.center = hypothesis.pose.pose
+        detection.bbox.size.x = length
+        detection.bbox.size.y = width
         return detection
 
     def pixel_to_world(self, u, v, camera):
@@ -164,6 +159,41 @@ class Perception(Node):
         # From the camera frame into the world frame. TF does the rotation.
         world = do_transform_point(point, camera).point
         return world.x, world.y
+
+    def measure(self, contour, camera):
+        """
+        Return the object's size and angle on the belt.
+
+        Fits the smallest rotated rectangle around the contour
+        (minAreaRect) and turns its corners into world positions, so the
+        size is in metres and the angle is in the world frame. Tall
+        objects come out a bit too big, since their top is closer to the
+        camera than the belt is.
+        """
+        # The rectangle's four corners, from pixels to the world.
+        rect = cv2.minAreaRect(contour)
+        corners = [self.pixel_to_world(float(u), float(v), camera)
+                   for u, v in cv2.boxPoints(rect)]
+
+        # Two sides of the rectangle that meet at a corner. Make side_a
+        # the long one.
+        side_a = np.subtract(corners[1], corners[0])
+        side_b = np.subtract(corners[2], corners[1])
+        if np.linalg.norm(side_a) < np.linalg.norm(side_b):
+            side_a, side_b = side_b, side_a
+
+        length = float(np.linalg.norm(side_a))
+        width = float(np.linalg.norm(side_b))
+
+        # Angle of the long side. The gripper is symmetric, so turning it
+        # half a turn changes nothing: keep the angle in -90..90 degrees,
+        # so the wrist never turns more than it has to.
+        yaw = math.atan2(side_a[1], side_a[0])
+        if yaw > math.pi / 2:
+            yaw -= math.pi
+        elif yaw <= -math.pi / 2:
+            yaw += math.pi
+        return length, width, yaw
 
     def on_image(self, msg):
         """Find the objects in one image, log and publish them."""
@@ -217,9 +247,10 @@ class Perception(Node):
                 u = m['m10'] / m['m00']
                 v = m['m01'] / m['m00']
                 x, y = self.pixel_to_world(u, v, camera)
-                objects.append((name, x, y, area))
-                detections.detections.append(
-                    self.make_detection(name, x, y, detections.header))
+                length, width, yaw = self.measure(contour, camera)
+                objects.append((name, x, y, width, yaw))
+                detections.detections.append(self.make_detection(
+                    name, x, y, length, width, yaw, detections.header))
 
                 # Outline and label the object in the debug image.
                 cv2.drawContours(frame, [contour], -1, (0, 0, 255), 2)
@@ -227,8 +258,9 @@ class Perception(Node):
                             cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1)
 
         # One log line for all objects, at most every 2 seconds.
-        text = ', '.join(f'{n} ({x:.3f}, {y:.3f}) m {a:.0f}px'
-                         for n, x, y, a in objects)
+        text = ', '.join(
+            f'{n} ({x:.3f}, {y:.3f}) m {w * 100:.1f} cm {math.degrees(a):.0f} deg'
+            for n, x, y, w, a in objects)
         self.get_logger().info(f'{len(objects)} objects: {text}',
                                throttle_duration_sec=2.0)
 
