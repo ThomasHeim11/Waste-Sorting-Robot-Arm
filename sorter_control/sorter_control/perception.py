@@ -13,6 +13,8 @@ Subscribes:
 Publishes:
     /perception/debug (sensor_msgs/Image): the image with the found
         objects outlined and labelled.
+    /perception/detections (vision_msgs/Detection3DArray): one detection
+        per object, with its class and position in the world frame.
 
 ROS parameters:
     belt_row_min, belt_row_max (int): the image rows that show the belt.
@@ -31,6 +33,7 @@ from rclpy.time import Time
 from sensor_msgs.msg import CameraInfo, Image
 from tf2_geometry_msgs import do_transform_point
 from tf2_ros import Buffer, TransformException, TransformListener
+from vision_msgs.msg import Detection3D, Detection3DArray, ObjectHypothesisWithPose
 
 # HSV range for each class, measured from the camera image.
 # OpenCV hue runs 0-179. Format: (low H, S, V), (high H, S, V).
@@ -75,10 +78,52 @@ class Perception(Node):
         # The camera image with the found objects drawn on it.
         self.debug_pub = self.create_publisher(Image, '/perception/debug', 10)
 
+        # The found objects, for pick_place.py.
+        self.detections_pub = self.create_publisher(
+            Detection3DArray, '/perception/detections', 10)
+
     def on_camera_info(self, msg):
         """Load the camera's lens data into the camera model."""
         self.camera_model.from_camera_info(msg)
         self.has_camera_info = True
+
+    def make_detection(self, name, x, y, header):
+        """
+        Return one found object as a Detection3D.
+
+        The position is on the belt surface for now. The depth camera will
+        give the object's real height later, and minAreaRect its angle and
+        size, so the bounding box size is left at zero until then.
+
+        Parameters
+        ----------
+        name : str
+            The object's class, a key in CLASSES.
+        x, y : float
+            The object's position on the belt in the world frame (m).
+        header : std_msgs/Header
+            The time and frame (world) of the detection.
+
+        Returns
+        -------
+        vision_msgs/Detection3D
+            The object, with its class and position.
+
+        """
+        # Class and position. HSV thresholding gives no confidence, so the
+        # score is always 1.0.
+        hypothesis = ObjectHypothesisWithPose()
+        hypothesis.hypothesis.class_id = name
+        hypothesis.hypothesis.score = 1.0
+        hypothesis.pose.pose.position.x = x
+        hypothesis.pose.pose.position.y = y
+        hypothesis.pose.pose.position.z = self.get_parameter('belt_z').value
+
+        detection = Detection3D()
+        detection.header = header
+        detection.results.append(hypothesis)
+        detection.bbox.center = hypothesis.pose.pose
+        return detection
 
     def pixel_to_world(self, u, v, camera):
         """
@@ -121,7 +166,7 @@ class Perception(Node):
         return world.x, world.y
 
     def on_image(self, msg):
-        """Find the objects in one image, log them and publish the debug image."""
+        """Find the objects in one image, log and publish them."""
         frame = self.bridge.imgmsg_to_cv2(msg, desired_encoding='bgr8')
 
         # The VM's renderer sometimes sends an empty frame (one flat
@@ -147,6 +192,13 @@ class Perception(Node):
 
         hsv = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
         objects = []
+
+        # All objects in this image, in the world frame, with the image's
+        # time.
+        detections = Detection3DArray()
+        detections.header.stamp = msg.header.stamp
+        detections.header.frame_id = 'world'
+
         for name, (low, high) in CLASSES.items():
             # White where the pixel has this class's colour, on the belt.
             mask = cv2.inRange(hsv, low, high)
@@ -166,6 +218,8 @@ class Perception(Node):
                 v = m['m01'] / m['m00']
                 x, y = self.pixel_to_world(u, v, camera)
                 objects.append((name, x, y, area))
+                detections.detections.append(
+                    self.make_detection(name, x, y, detections.header))
 
                 # Outline and label the object in the debug image.
                 cv2.drawContours(frame, [contour], -1, (0, 0, 255), 2)
@@ -182,6 +236,10 @@ class Perception(Node):
         debug = self.bridge.cv2_to_imgmsg(frame, encoding='bgr8')
         debug.header = msg.header
         self.debug_pub.publish(debug)
+
+        # Published even when empty, so pick_place.py knows the belt is
+        # clear.
+        self.detections_pub.publish(detections)
 
 
 def main():
