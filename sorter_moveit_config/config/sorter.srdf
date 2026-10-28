@@ -28,13 +28,14 @@
         <joint name="wrist_2_joint" value="0"/>
         <joint name="wrist_3_joint" value="0"/>
     </group_state>
-    <!--Ready pose: elbow up, gripper pointing down, turned to the side,
-    out of the camera's view. A good start for planning top-down grasps.-->
+    <!--Ready pose: facing the belt, arm folded back over the robot,
+    gripper pointing down. Out of the camera's belt view, and close to
+    every object and bin. A good start for planning top-down grasps.-->
     <group_state name="ready" group="arm">
-        <joint name="shoulder_pan_joint" value="1.5708"/>
-        <joint name="shoulder_lift_joint" value="-1.2"/>
-        <joint name="elbow_joint" value="1.5"/>
-        <joint name="wrist_1_joint" value="-1.87"/>
+        <joint name="shoulder_pan_joint" value="0"/>
+        <joint name="shoulder_lift_joint" value="-2.1"/>
+        <joint name="elbow_joint" value="2.7"/>
+        <joint name="wrist_1_joint" value="-2.1708"/>
         <joint name="wrist_2_joint" value="-1.5708"/>
         <joint name="wrist_3_joint" value="0"/>
     </group_state>

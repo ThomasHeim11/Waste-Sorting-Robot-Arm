@@ -30,6 +30,7 @@ from rclpy.node import Node
 from rclpy.parameter import Parameter
 from rclpy.time import Time
 from rclpy.wait_for_message import wait_for_message
+from sensor_msgs.msg import JointState
 from shape_msgs.msg import SolidPrimitive
 from sorter_control.gripper import Gripper, MAX_WIDTH
 from vision_msgs.msg import Detection3DArray
@@ -43,7 +44,7 @@ BINS = {
 }
 
 # Ready pose (SRDF ready): shoulder_pan, shoulder_lift, elbow, wrist_1-3.
-READY = [1.5708, -1.2, 1.5, -1.87, -1.5708, 0.0]
+READY = [0.0, -2.1, 2.7, -2.1708, -1.5708, 0.0]
 
 # Heights, world frame (m).
 BELT_Z = 0.4     # belt surface
@@ -135,12 +136,31 @@ class PickPlace(Node):
                 scene.apply_collision_object(box)
             scene.current_state.update()
 
+    def wait_until_still(self, timeout=2.0):
+        """
+        Wait until the arm stands still: all joint speeds near zero.
+
+        MoveIt plans from the latest joint states. If they still show the
+        last move, the plan starts where the arm no longer is.
+        """
+        end = time.time() + timeout
+        while time.time() < end:
+            ok, msg = wait_for_message(
+                JointState, self, '/joint_states', time_to_wait=1.0)
+            if ok and msg.velocity and max(map(abs, msg.velocity)) < 0.01:
+                return
+
     def execute(self, params):
         """Plan to the set goal and run it. Return True on success."""
+        self.wait_until_still()
         plan = self.arm.plan(single_plan_parameters=params)
         if not plan:
+            self.get_logger().error('Planning found no path.')
             return False
-        return bool(self.moveit.execute(plan.trajectory, controllers=[]))
+        if not self.moveit.execute(plan.trajectory, controllers=[]):
+            self.get_logger().error('The controller did not finish the move.')
+            return False
+        return True
 
     def move_home(self):
         """Move to the ready pose (SRDF ready), out of the camera's view."""
@@ -173,6 +193,8 @@ class PickPlace(Node):
         state = RobotState(self.moveit.get_robot_model())
         state.set_joint_group_positions('arm', np.array(seed))
         if not state.set_from_ik('arm', goal, 'grasp_point', 1.0):
+            self.get_logger().error(
+                f'No IK solution for ({x:.3f}, {y:.3f}, {z:.3f}).')
             return False
         state.update()
 
