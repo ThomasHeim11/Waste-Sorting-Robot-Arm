@@ -50,7 +50,7 @@ CLASSES = {
     'plastic': ((100, 80, 50), (120, 255, 255)),   # blue
     'paper': ((10, 60, 50), (25, 255, 255)),       # brown
     'glass': ((55, 60, 50), (80, 255, 255)),       # green
-    'metal': ((0, 0, 150), (179, 30, 255)),        # light grey, no colour
+    'metal': ((0, 0, 35), (179, 30, 255)),         # grey, brighter than belt
 }
 
 # Blobs smaller than this (in pixels) are noise, not objects.

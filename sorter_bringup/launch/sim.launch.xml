@@ -17,13 +17,12 @@ sorter_description, everything else in sorter_bringup.-->
 <let name="world_path" value="$(var bringup_share)/worlds/sorting.world"/>
 <let name="controllers_path" value="$(var bringup_share)/config/controllers.yaml"/>
 
-<!--gz_server computes the physics and renders the camera, gz_client draws
-the window. Both use ogre2, drawn on the CPU (Mesa llvmpipe): on the VMware
-GPU, ogre2 gave blank camera frames, no depth image and a flickering window.-->
+<!--gz_server computes the physics and renders the camera (ogre, on the
+GPU; see sorting.world). gz_client draws the window with ogre2 on the CPU
+(Mesa llvmpipe), since ogre2 flickers on the VMware GPU. Use headless:=true
+to skip the window and save CPU.-->
 <executable cmd="gz sim -s -r $(var world_path)"
-            name="gz_server" output="screen">
-    <env name="LIBGL_ALWAYS_SOFTWARE" value="1"/>
-</executable>
+            name="gz_server" output="screen"/>
 <executable cmd="gz sim -g" name="gz_client"
             output="screen" unless="$(var headless)">
     <env name="LIBGL_ALWAYS_SOFTWARE" value="1"/>
@@ -54,10 +53,11 @@ The joints go through ros2_control, not the bridge.-->
 
 <!--Starts the three controllers from controllers.yaml (joint states,
 arm and gripper) inside the controller_manager that gz_ros2_control runs.
-One spawner loads them one after another, so they don't race. It waits
-until the controller_manager is up.-->
+One spawner loads them one after another, so they don't race. The long
+timeouts are for the slow start with Gazebo rendering on the CPU.-->
 <node pkg="controller_manager" exec="spawner"
-    args="joint_state_broadcaster joint_trajectory_controller gripper_controller"/>
+    args="joint_state_broadcaster joint_trajectory_controller gripper_controller
+          --controller-manager-timeout 60 --switch-timeout 30 --service-call-timeout 30"/>
 
 <!--MoveIt: move_group plans and sends trajectories to
 joint_trajectory_controller. RViz gets the MotionPlanning panel.

@@ -1,0 +1,290 @@
+"""
+Pick each waste object off the belt and place it in its bin.
+
+From the ready pose, read the objects, pick one, place it in its bin and
+return. Repeat until the belt is clear. OMPL plans the big moves around
+the belt and bins; Pilz LIN moves straight down and up.
+
+Subscribes:
+    /perception/detections (vision_msgs/Detection3DArray): the objects.
+
+ROS parameters:
+    speed (float): MoveIt velocity and acceleration scaling, 0-1.
+"""
+
+import math
+import time
+
+from control_msgs.action import FollowJointTrajectory
+from geometry_msgs.msg import Pose
+from moveit.core.robot_state import RobotState
+from moveit.planning import MoveItPy, PlanRequestParameters
+from moveit.utils import create_params_file_from_dict
+from moveit_configs_utils import MoveItConfigsBuilder
+from moveit_msgs.msg import CollisionObject
+import numpy as np
+import rclpy
+from rclpy.action import ActionClient
+from rclpy.executors import ExternalShutdownException
+from rclpy.node import Node
+from rclpy.parameter import Parameter
+from rclpy.time import Time
+from rclpy.wait_for_message import wait_for_message
+from shape_msgs.msg import SolidPrimitive
+from sorter_control.gripper import Gripper, MAX_WIDTH
+from vision_msgs.msg import Detection3DArray
+
+# Bin centre (x, y) per class, world frame (sorting.world).
+BINS = {
+    'plastic': (0.7, -0.375),
+    'paper': (0.7, -0.125),
+    'metal': (0.7, 0.125),
+    'glass': (0.7, 0.375),
+}
+
+# Ready pose (SRDF ready): shoulder_pan, shoulder_lift, elbow, wrist_1-3.
+READY = [1.5708, -1.2, 1.5, -1.87, -1.5708, 0.0]
+
+# Heights, world frame (m).
+BELT_Z = 0.4     # belt surface
+BIN_TOP = 0.35   # top of the bin walls
+
+# Move distances (m).
+ABOVE = 0.10              # stop this far above object or bin
+GRIP_DEPTH = 0.04         # fingertips below the object's top
+BELT_CLEARANCE = 0.01     # fingertips never closer to the belt
+TIP_BELOW_GRASP = 0.02    # fingertips below grasp_point (gripper.xacro)
+RELEASE_CLEARANCE = 0.05  # object bottom above the bin walls at release
+OPEN_MARGIN = 0.04        # open this much wider than the object
+SQUEEZE = 0.01            # close this much narrower than the object
+
+
+class PickPlace(Node):
+    """Sort the objects on the belt into their bins."""
+
+    def __init__(self):
+        """Start MoveIt, the gripper and the planning scene."""
+        super().__init__('pick_place', parameter_overrides=[
+            Parameter('use_sim_time', value=True)])
+        self.declare_parameter('speed', 0.4)
+        self.gripper = Gripper(self)
+
+        # MoveIt in this process, same config as move_group + moveit_py.yaml.
+        config = (MoveItConfigsBuilder('sorter', package_name='sorter_moveit_config')
+                  .moveit_cpp(file_path='config/moveit_py.yaml')
+                  .to_moveit_configs()
+                  .to_dict())
+        config['use_sim_time'] = True
+
+        # '/**': the settings go to every node MoveIt starts, so all use sim
+        # time from the start (config_dict crashes with sim time).
+        params_file = create_params_file_from_dict(config, '/**')
+        self.moveit = MoveItPy(node_name='pick_place_moveit',
+                               launch_params_filepaths=[params_file])
+        self.arm = self.moveit.get_planning_component('arm')
+
+        # No time limit on moves: MoveIt's sim clock can start at 0, which
+        # makes the first move look too slow and stops it.
+        execution = self.moveit.get_trajectory_execution_manager()
+        execution.enable_execution_duration_monitoring(False)
+
+        # Wait for the arm controller. MoveIt's own connections may take
+        # longer; sort_all() retries the first move for that.
+        ActionClient(self, FollowJointTrajectory,
+                     '/joint_trajectory_controller/follow_joint_trajectory'
+                     ).wait_for_server()
+
+        # Free moves (OMPL) and straight lines (Pilz LIN), same speed.
+        speed = self.get_parameter('speed').value
+        self.free = self.plan_params('ompl_rrtc', speed)
+        self.line = self.plan_params('pilz_lin', speed)
+
+        self.add_obstacles()
+
+    def plan_params(self, name, speed):
+        """Return planner settings `name` (moveit_py.yaml) at a speed."""
+        params = PlanRequestParameters(self.moveit, name)
+        params.max_velocity_scaling_factor = speed
+        params.max_acceleration_scaling_factor = speed
+        return params
+
+    def add_obstacles(self):
+        """
+        Add the belt and bins to MoveIt's planning scene as boxes.
+
+        The objects are left out, since the gripper must reach them.
+        """
+        # Name: (size x, y, z), (centre x, y, z). Belt box: floor to surface.
+        boxes = {'belt': ((0.3, 2.5, BELT_Z), (0.4, 0.0, BELT_Z / 2))}
+        for name, (x, y) in BINS.items():
+            boxes[f'bin_{name}'] = ((0.24, 0.24, BIN_TOP), (x, y, BIN_TOP / 2))
+
+        with self.moveit.get_planning_scene_monitor().read_write() as scene:
+            for name, (size, centre) in boxes.items():
+                pose = Pose()
+                pose.position.x, pose.position.y, pose.position.z = centre
+                pose.orientation.w = 1.0
+
+                box = CollisionObject()
+                box.header.frame_id = 'world'
+                box.id = name
+                box.operation = CollisionObject.ADD
+                box.primitives.append(
+                    SolidPrimitive(type=SolidPrimitive.BOX, dimensions=list(size)))
+                box.primitive_poses.append(pose)
+                scene.apply_collision_object(box)
+            scene.current_state.update()
+
+    def execute(self, params):
+        """Plan to the set goal and run it. Return True on success."""
+        plan = self.arm.plan(single_plan_parameters=params)
+        if not plan:
+            return False
+        return bool(self.moveit.execute(plan.trajectory, controllers=[]))
+
+    def move_home(self):
+        """Move to the ready pose (SRDF ready), out of the camera's view."""
+        self.arm.set_start_state_to_current_state()
+        self.arm.set_goal_state(configuration_name='ready')
+        return self.execute(self.free)
+
+    def move_to(self, x, y, z, yaw, params):
+        """
+        Move the grasp point to (x, y, z), pointing down.
+
+        The wrist turns yaw (rad) around world z, so the fingers close
+        across the object. IK starts from the ready pose turned towards
+        the target, so the arm always takes the same shape: elbow up.
+        """
+        goal = Pose()
+        goal.position.x = x
+        goal.position.y = y
+        goal.position.z = z
+
+        # Half a turn around x (pointing down), then yaw around z.
+        # w must be 0: a new Pose has w = 1 by default.
+        goal.orientation.x = math.cos(yaw / 2)
+        goal.orientation.y = math.sin(yaw / 2)
+        goal.orientation.w = 0.0
+
+        # IK from the ready pose, with the base turned towards (x, y).
+        seed = list(READY)
+        seed[0] = math.atan2(y, x)
+        state = RobotState(self.moveit.get_robot_model())
+        state.set_joint_group_positions('arm', np.array(seed))
+        if not state.set_from_ik('arm', goal, 'grasp_point', 1.0):
+            return False
+        state.update()
+
+        self.arm.set_start_state_to_current_state()
+        self.arm.set_goal_state(robot_state=state)
+        return self.execute(params)
+
+    def look(self):
+        """
+        Return the objects, from an image taken after now.
+
+        Older images may show the arm. None if nothing comes in 10 s.
+        """
+        now = self.get_clock().now()
+        while rclpy.ok():
+            ok, msg = wait_for_message(
+                Detection3DArray, self, '/perception/detections', time_to_wait=10.0)
+            if not ok:
+                return None
+            if Time.from_msg(msg.header.stamp) > now:
+                return msg.detections
+        return None
+
+    def pick_and_place(self, name, x, y, top_z, width, yaw):
+        """
+        Pick one object and place it in its bin.
+
+        Return the step that failed, or None if all worked.
+        """
+        # Grip height, and how far the object hangs below the grasp point.
+        tips_z = max(top_z - GRIP_DEPTH, BELT_Z + BELT_CLEARANCE)
+        grasp_z = tips_z + TIP_BELOW_GRASP
+        hang = grasp_z - BELT_Z
+
+        # Release height: object bottom just above the bin walls.
+        bin_x, bin_y = BINS[name]
+        release_z = BIN_TOP + RELEASE_CLEARANCE + hang
+
+        steps = [
+            ('above the object',
+             lambda: self.move_to(x, y, top_z + ABOVE, yaw, self.free)),
+            ('open',
+             lambda: self.gripper.set_gripper_width(
+                 min(width + OPEN_MARGIN, MAX_WIDTH))),
+            ('down', lambda: self.move_to(x, y, grasp_z, yaw, self.line)),
+            ('close',
+             lambda: self.gripper.set_gripper_width(width - SQUEEZE)),
+            ('lift', lambda: self.move_to(x, y, top_z + ABOVE, yaw, self.line)),
+            ('above the bin',
+             lambda: self.move_to(bin_x, bin_y, release_z + ABOVE, yaw, self.free)),
+            ('lower', lambda: self.move_to(bin_x, bin_y, release_z, yaw, self.line)),
+            ('open in the bin',
+             lambda: self.gripper.set_gripper_width(MAX_WIDTH)),
+            ('up from the bin',
+             lambda: self.move_to(bin_x, bin_y, release_z + ABOVE, yaw, self.line)),
+        ]
+        for step, move in steps:
+            self.get_logger().info(f'{name}: {step}')
+            if not move():
+                return step
+        return None
+
+    def sort_all(self):
+        """Sort one object at a time until the belt is clear or a step fails."""
+        # MoveIt may still be connecting to the joint states and the
+        # controller, so the first move can fail. Retry it for up to 10 s.
+        for _ in range(10):
+            if self.move_home():
+                break
+            time.sleep(1.0)
+
+        while rclpy.ok():
+            if not self.move_home():
+                self.get_logger().error('Could not reach the ready pose.')
+                return
+
+            objects = self.look()
+            if objects is None:
+                self.get_logger().error('No detections. Is perception running?')
+                return
+            if not objects:
+                self.get_logger().info('The belt is clear.')
+                return
+
+            # Take the first object; the next round looks again.
+            obj = objects[0]
+            centre = obj.bbox.center
+            name = obj.results[0].hypothesis.class_id
+            top_z = centre.position.z + obj.bbox.size.z / 2
+            yaw = 2 * math.atan2(centre.orientation.z, centre.orientation.w)
+
+            failed = self.pick_and_place(
+                name, centre.position.x, centre.position.y, top_z,
+                obj.bbox.size.y, yaw)
+            if failed:
+                self.get_logger().error(f'{name}: failed at "{failed}".')
+                return
+            self.get_logger().info(f'{name}: in its bin.')
+
+
+def main():
+    """Start the node, sort the belt, and stop."""
+    rclpy.init()
+    node = PickPlace()
+    try:
+        node.sort_all()
+    except (KeyboardInterrupt, ExternalShutdownException):
+        pass
+    node.moveit.shutdown()
+    node.destroy_node()
+    rclpy.try_shutdown()
+
+
+if __name__ == '__main__':
+    main()

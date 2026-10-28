@@ -28,6 +28,16 @@
         <joint name="wrist_2_joint" value="0"/>
         <joint name="wrist_3_joint" value="0"/>
     </group_state>
+    <!--Ready pose: elbow up, gripper pointing down, turned to the side,
+    out of the camera's view. A good start for planning top-down grasps.-->
+    <group_state name="ready" group="arm">
+        <joint name="shoulder_pan_joint" value="1.5708"/>
+        <joint name="shoulder_lift_joint" value="-1.2"/>
+        <joint name="elbow_joint" value="1.5"/>
+        <joint name="wrist_1_joint" value="-1.87"/>
+        <joint name="wrist_2_joint" value="-1.5708"/>
+        <joint name="wrist_3_joint" value="0"/>
+    </group_state>
     <!--Gripper open: each finger 5 cm from the centre, a 10 cm gap.-->
     <group_state name="open" group="gripper">
         <joint name="left_finger_joint" value="0.05"/>

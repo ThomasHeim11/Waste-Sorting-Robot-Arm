@@ -26,6 +26,7 @@ setup(
         'console_scripts': [
             'perception = sorter_control.perception:main',
             'gripper = sorter_control.gripper:main',
+            'pick_place = sorter_control.pick_place:main',
         ],
     },
 )

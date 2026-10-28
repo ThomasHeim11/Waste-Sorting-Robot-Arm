@@ -10,13 +10,14 @@ file, at the world origin.-->
 <sdf version="1.8">
   <world name="sorting">
 
-    <!--The same Gazebo systems as the A3/A4 maze. Sensors uses ogre2,
-    which the camera will need later.-->
+    <!--The same Gazebo systems as the A3/A4 maze. The camera renders with
+    ogre (Ogre 1) on the GPU: in this VM, ogre2 on the GPU gave blank frames
+    and no depth, and ogre2 on the CPU overloaded it.-->
     <plugin filename="gz-sim-physics-system"           name="gz::sim::systems::Physics"/>
     <plugin filename="gz-sim-user-commands-system"     name="gz::sim::systems::UserCommands"/>
     <plugin filename="gz-sim-scene-broadcaster-system" name="gz::sim::systems::SceneBroadcaster"/>
     <plugin filename="gz-sim-sensors-system"           name="gz::sim::systems::Sensors">
-      <render_engine>ogre2</render_engine>
+      <render_engine>ogre</render_engine>
     </plugin>
 
     <light type="directional" name="sun">
