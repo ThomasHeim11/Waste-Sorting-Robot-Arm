@@ -21,7 +21,7 @@ from moveit.core.robot_state import RobotState
 from moveit.planning import MoveItPy, PlanRequestParameters
 from moveit.utils import create_params_file_from_dict
 from moveit_configs_utils import MoveItConfigsBuilder
-from moveit_msgs.msg import CollisionObject
+from moveit_msgs.msg import AttachedCollisionObject, CollisionObject
 import numpy as np
 import rclpy
 from rclpy.action import ActionClient
@@ -58,6 +58,7 @@ TIP_BELOW_GRASP = 0.02    # fingertips below grasp_point (gripper.xacro)
 RELEASE_CLEARANCE = 0.05  # object bottom above the bin walls at release
 OPEN_MARGIN = 0.04        # open this much wider than the object
 SQUEEZE = 0.01            # close this much narrower than the object
+HELD_CLEARANCE = 0.01     # held object's box starts this far above belt
 
 
 class PickPlace(Node):
@@ -109,6 +110,22 @@ class PickPlace(Node):
         params.max_acceleration_scaling_factor = speed
         return params
 
+    def box(self, name, size, centre, yaw=0.0):
+        """Return a box CollisionObject in the world frame, turned yaw (rad)."""
+        pose = Pose()
+        pose.position.x, pose.position.y, pose.position.z = centre
+        pose.orientation.z = math.sin(yaw / 2)
+        pose.orientation.w = math.cos(yaw / 2)
+
+        box = CollisionObject()
+        box.header.frame_id = 'world'
+        box.id = name
+        box.operation = CollisionObject.ADD
+        box.primitives.append(
+            SolidPrimitive(type=SolidPrimitive.BOX, dimensions=list(size)))
+        box.primitive_poses.append(pose)
+        return box
+
     def add_obstacles(self):
         """
         Add the belt and bins to MoveIt's planning scene as boxes.
@@ -122,19 +139,40 @@ class PickPlace(Node):
 
         with self.moveit.get_planning_scene_monitor().read_write() as scene:
             for name, (size, centre) in boxes.items():
-                pose = Pose()
-                pose.position.x, pose.position.y, pose.position.z = centre
-                pose.orientation.w = 1.0
-
-                box = CollisionObject()
-                box.header.frame_id = 'world'
-                box.id = name
-                box.operation = CollisionObject.ADD
-                box.primitives.append(
-                    SolidPrimitive(type=SolidPrimitive.BOX, dimensions=list(size)))
-                box.primitive_poses.append(pose)
-                scene.apply_collision_object(box)
+                scene.apply_collision_object(self.box(name, size, centre))
             scene.current_state.update()
+
+    def attach(self, size, centre, yaw):
+        """
+        Attach the grasped object to the gripper in MoveIt's planning scene.
+
+        MoveIt then plans with the object hanging under the gripper and
+        keeps it clear of the belt and the bins. The gripper may touch it.
+        """
+        held = AttachedCollisionObject()
+        held.link_name = 'grasp_point'
+        held.object = self.box('held_object', size, centre, yaw)
+        held.touch_links = ['gripper_base', 'left_finger', 'right_finger']
+        with self.moveit.get_planning_scene_monitor().read_write() as scene:
+            scene.process_attached_collision_object(held)
+            scene.current_state.update()
+        return True
+
+    def detach(self):
+        """Detach the released object and remove it from the planning scene."""
+        # Detaching puts the object back in the world; then remove it there.
+        held = AttachedCollisionObject()
+        held.link_name = 'grasp_point'
+        held.object.id = 'held_object'
+        held.object.operation = CollisionObject.REMOVE
+        gone = CollisionObject()
+        gone.id = 'held_object'
+        gone.operation = CollisionObject.REMOVE
+        with self.moveit.get_planning_scene_monitor().read_write() as scene:
+            scene.process_attached_collision_object(held)
+            scene.apply_collision_object(gone)
+            scene.current_state.update()
+        return True
 
     def wait_until_still(self, timeout=2.0):
         """
@@ -218,7 +256,7 @@ class PickPlace(Node):
                 return msg.detections
         return None
 
-    def pick_and_place(self, name, x, y, top_z, width, yaw):
+    def pick_and_place(self, name, x, y, top_z, length, width, yaw):
         """
         Pick one object and place it in its bin.
 
@@ -228,6 +266,11 @@ class PickPlace(Node):
         tips_z = max(top_z - GRIP_DEPTH, BELT_Z + BELT_CLEARANCE)
         grasp_z = tips_z + TIP_BELOW_GRASP
         hang = grasp_z - BELT_Z
+
+        # The held object as a box for MoveIt, from just above the belt to
+        # its top, so it does not touch the belt when the lift starts.
+        held_size = (length, width, top_z - BELT_Z - HELD_CLEARANCE)
+        held_centre = (x, y, (top_z + BELT_Z + HELD_CLEARANCE) / 2)
 
         # Release height: object bottom just above the bin walls.
         bin_x, bin_y = BINS[name]
@@ -242,12 +285,14 @@ class PickPlace(Node):
             ('down', lambda: self.move_to(x, y, grasp_z, yaw, self.line)),
             ('close',
              lambda: self.gripper.set_gripper_width(width - SQUEEZE)),
+            ('attach', lambda: self.attach(held_size, held_centre, yaw)),
             ('lift', lambda: self.move_to(x, y, top_z + ABOVE, yaw, self.line)),
             ('above the bin',
              lambda: self.move_to(bin_x, bin_y, release_z + ABOVE, yaw, self.free)),
             ('lower', lambda: self.move_to(bin_x, bin_y, release_z, yaw, self.line)),
             ('open in the bin',
              lambda: self.gripper.set_gripper_width(MAX_WIDTH)),
+            ('detach', self.detach),
             ('up from the bin',
              lambda: self.move_to(bin_x, bin_y, release_z + ABOVE, yaw, self.line)),
         ]
@@ -288,7 +333,7 @@ class PickPlace(Node):
 
             failed = self.pick_and_place(
                 name, centre.position.x, centre.position.y, top_z,
-                obj.bbox.size.y, yaw)
+                obj.bbox.size.x, obj.bbox.size.y, yaw)
             if failed:
                 self.get_logger().error(f'{name}: failed at "{failed}".')
                 return
