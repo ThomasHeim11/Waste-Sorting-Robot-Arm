@@ -6,8 +6,10 @@ Each object is found by its colour (HSV threshold) and outlined
 is, and which part of the outline is the top (not the side). The top's
 centre pixel and distance are turned into a world position (camera
 calibration), and the smallest rotated rectangle around the top
-(minAreaRect) gives its size and angle. For each object it reports the
-class, the world position, the size, the height and the angle.
+(minAreaRect) gives its size and angle. The colour gives the class, but
+only if the size fits that class too; otherwise the object is unknown.
+For each object it reports the class, the world position, the size, the
+height and the angle.
 
 Subscribes:
     /camera/image (sensor_msgs/Image): the colour image.
@@ -52,6 +54,17 @@ CLASSES = {
     'glass': ((55, 60, 50), (80, 255, 255)),       # green
     'metal': ((0, 0, 35), (179, 30, 255)),         # grey, brighter than belt
 }
+
+# Expected size per class (m): length, width and height, from the real
+# objects. A blob of a class's colour is only that class if its measured
+# size is within SIZE_TOLERANCE of these on every side.
+SIZES = {
+    'plastic': (0.06, 0.06, 0.06),
+    'paper': (0.10, 0.07, 0.04),
+    'glass': (0.07, 0.07, 0.15),
+    'metal': (0.066, 0.066, 0.12),
+}
+SIZE_TOLERANCE = 0.02
 
 # Blobs smaller than this (in pixels) are noise, not objects.
 MIN_AREA = 200
@@ -289,14 +302,21 @@ class Perception(Node):
                 x, y, top_z = self.pixel_to_world(u, v, top_depth, camera)
                 length, width, yaw = self.measure(top_outline, top_depth, camera)
                 height = top_z - self.get_parameter('belt_z').value
-                objects.append((name, x, y, height, width, yaw))
+
+                # Colour and size must both fit the class, or it is unknown.
+                size = (length, width, height)
+                fits = all(abs(a - b) <= SIZE_TOLERANCE
+                           for a, b in zip(size, SIZES[name]))
+                label = name if fits else 'unknown'
+
+                objects.append((label, x, y, height, width, yaw))
                 detections.detections.append(self.make_detection(
-                    name, x, y, top_z, length, width, yaw, detections.header))
+                    label, x, y, top_z, length, width, yaw, detections.header))
 
                 # Outline the object (red) and its top (green), and label it.
                 cv2.drawContours(frame, [contour], -1, (0, 0, 255), 2)
                 cv2.drawContours(frame, [top_outline], -1, (0, 255, 0), 1)
-                cv2.putText(frame, name, (int(u) - 20, int(v)),
+                cv2.putText(frame, label, (int(u) - 20, int(v)),
                             cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1)
 
         # One log line for all objects, at most every 2 seconds.

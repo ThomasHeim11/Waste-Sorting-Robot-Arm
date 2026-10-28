@@ -22,7 +22,8 @@ Columns:
     upright: 1 if it still stands the way it was spawned: its own z axis
         is less than UPRIGHT_TILT from vertical.
     cycle_time_s: sim time from the first move to the last (s).
-    failure: the step that failed, empty if every step worked.
+    failure: the step that failed, empty if every step worked, or
+        not picked for an object the robot never picked (knocked off).
 """
 
 import csv
@@ -85,12 +86,15 @@ class Metrics:
         with open(os.path.expanduser(record)) as f:
             self.truth = json.load(f)
         self.row = None
+        self.start_time = None
+        self.done = set()
 
     def start(self, predicted, x, y):
         """Start a row for the object perception found at (x, y)."""
         # The spawned object closest to the detection, and where it is.
         obj = min(self.truth,
                   key=lambda o: math.dist((x, y), (o['x'], o['y'])))
+        self.done.add(obj['name'])
         pose = gazebo_pose(obj['name'])
         start = pose[:2] if pose else (obj['x'], obj['y'])
 
@@ -117,8 +121,9 @@ class Metrics:
     def finish(self, failure):
         """Measure where the object ended up and append the row."""
         # Sim time first, so the measuring below is not counted.
-        elapsed = self.node.sim_now() - self.start_time
-        self.row['cycle_time_s'] = round(elapsed.nanoseconds / 1e9, 2)
+        if self.start_time is not None:
+            elapsed = self.node.sim_now() - self.start_time
+            self.row['cycle_time_s'] = round(elapsed.nanoseconds / 1e9, 2)
         self.row['failure'] = failure or ''
 
         # Let the object settle in the bin, then ask Gazebo where it is.
@@ -144,6 +149,24 @@ class Metrics:
             if new:
                 writer.writeheader()
             writer.writerow(self.row)
+
+    def finish_rest(self):
+        """
+        Add a row for each spawned object that was never picked.
+
+        For example one the arm knocked off the belt: it counts as not
+        sorted, with the place where it really ended up.
+        """
+        for obj in self.truth:
+            if obj['name'] in self.done:
+                continue
+            self.row = dict.fromkeys(COLUMNS, '')
+            self.row.update(
+                run=self.run, speed=self.speed, object=obj['name'],
+                true_class=obj['class'],
+                start_x=round(obj['x'], 4), start_y=round(obj['y'], 4))
+            self.start_time = None
+            self.finish('not picked')
 
     def place(self, x, y, z):
         """Return the bin a point is in, or belt or floor."""

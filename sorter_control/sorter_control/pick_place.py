@@ -110,6 +110,7 @@ class PickPlace(Node):
         self.line = self.plan_params('pilz_lin', speed)
 
         self.add_obstacles()
+        self.belt_obstacles = []
 
         # One CSV row per object: what happened and how well.
         self.metrics = Metrics(
@@ -154,6 +155,30 @@ class PickPlace(Node):
         with self.moveit.get_planning_scene_monitor().read_write() as scene:
             for name, (size, centre) in boxes.items():
                 scene.apply_collision_object(self.box(name, size, centre))
+            scene.current_state.update()
+
+    def avoid(self, objects):
+        """
+        Make objects on the belt obstacles in MoveIt's planning scene.
+
+        Replaces the last round's. Each is a box with its measured size,
+        place and angle, so MoveIt plans the arm and the held object
+        around them.
+        """
+        old, self.belt_obstacles = self.belt_obstacles, []
+        with self.moveit.get_planning_scene_monitor().read_write() as scene:
+            for name in old:
+                scene.apply_collision_object(
+                    CollisionObject(id=name, operation=CollisionObject.REMOVE))
+            for i, obj in enumerate(objects):
+                centre, size = obj.bbox.center, obj.bbox.size
+                yaw = 2 * math.atan2(centre.orientation.z, centre.orientation.w)
+                name = f'belt_object_{i}'
+                scene.apply_collision_object(self.box(
+                    name, (size.x, size.y, size.z),
+                    (centre.position.x, centre.position.y, centre.position.z),
+                    yaw))
+                self.belt_obstacles.append(name)
             scene.current_state.update()
 
     def attach(self, size, centre, yaw):
@@ -351,12 +376,23 @@ class PickPlace(Node):
             if objects is None:
                 self.get_logger().error('No detections. Is perception running?')
                 return
-            if not objects:
-                self.get_logger().info('The belt is clear.')
+            # Unknown objects (colour and size do not fit one class) are not
+            # picked. When only they are left, log them and stop.
+            known = [o for o in objects
+                     if o.results[0].hypothesis.class_id in BINS]
+            if not known:
+                for obj in objects:
+                    centre = obj.bbox.center.position
+                    self.metrics.start('unknown', centre.x, centre.y)
+                    self.metrics.finish('unknown class')
+                self.get_logger().info(
+                    f'The belt is clear. Left as unknown: {len(objects)}.')
                 return
 
-            # Take the first object; the next round looks again.
-            obj = objects[0]
+            # Take the first object; the next round looks again. All the
+            # others on the belt are obstacles for this pick.
+            obj = known[0]
+            self.avoid([o for o in objects if o is not obj])
             centre = obj.bbox.center
             name = obj.results[0].hypothesis.class_id
             top_z = centre.position.z + obj.bbox.size.z / 2
@@ -379,6 +415,7 @@ def main():
     node = PickPlace()
     try:
         node.sort_all()
+        node.metrics.finish_rest()
     except (KeyboardInterrupt, ExternalShutdownException):
         pass
     node.moveit.shutdown()
