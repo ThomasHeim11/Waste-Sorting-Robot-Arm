@@ -10,6 +10,9 @@ Subscribes:
 
 ROS parameters:
     speed (float): MoveIt velocity and acceleration scaling, 0-1.
+    run (str): label for this run in the results file.
+    results (str): CSV file that metrics.py appends one row per object to.
+    record (str): spawner.py's record file: which object is which class.
 """
 
 import math
@@ -30,9 +33,11 @@ from rclpy.node import Node
 from rclpy.parameter import Parameter
 from rclpy.time import Time
 from rclpy.wait_for_message import wait_for_message
+from rosgraph_msgs.msg import Clock
 from sensor_msgs.msg import JointState
 from shape_msgs.msg import SolidPrimitive
 from sorter_control.gripper import Gripper, MAX_WIDTH
+from sorter_control.metrics import Metrics
 from vision_msgs.msg import Detection3DArray
 
 # Bin centre (x, y) per class, world frame (sorting.world).
@@ -69,6 +74,9 @@ class PickPlace(Node):
         super().__init__('pick_place', parameter_overrides=[
             Parameter('use_sim_time', value=True)])
         self.declare_parameter('speed', 0.4)
+        self.declare_parameter('run', '')
+        self.declare_parameter('results', '~/.ros/sorter_results.csv')
+        self.declare_parameter('record', '~/.ros/sorter_objects.json')
         self.gripper = Gripper(self)
 
         # MoveIt in this process, same config as move_group + moveit_py.yaml.
@@ -102,6 +110,12 @@ class PickPlace(Node):
         self.line = self.plan_params('pilz_lin', speed)
 
         self.add_obstacles()
+
+        # One CSV row per object: what happened and how well.
+        self.metrics = Metrics(
+            self, self.get_parameter('results').value,
+            self.get_parameter('record').value,
+            self.get_parameter('run').value, speed, BINS, BELT_Z, BIN_TOP)
 
     def plan_params(self, name, speed):
         """Return planner settings `name` (moveit_py.yaml) at a speed."""
@@ -240,13 +254,29 @@ class PickPlace(Node):
         self.arm.set_goal_state(robot_state=state)
         return self.execute(params)
 
+    def grasp_point(self):
+        """Return where the grasp point really is now, from the joints."""
+        self.wait_until_still()
+        with self.moveit.get_planning_scene_monitor().read_only() as scene:
+            return scene.current_state.get_pose('grasp_point')
+
+    def sim_now(self):
+        """
+        Return the current sim time, read straight from /clock.
+
+        The node's own clock only updates while the node spins, which this
+        node mostly does not, so it can be far behind.
+        """
+        _, msg = wait_for_message(Clock, self, '/clock', time_to_wait=5.0)
+        return Time.from_msg(msg.clock)
+
     def look(self):
         """
         Return the objects, from an image taken after now.
 
         Older images may show the arm. None if nothing comes in 10 s.
         """
-        now = self.get_clock().now()
+        now = self.sim_now()
         while rclpy.ok():
             ok, msg = wait_for_message(
                 Detection3DArray, self, '/perception/detections', time_to_wait=10.0)
@@ -283,6 +313,7 @@ class PickPlace(Node):
              lambda: self.gripper.set_gripper_width(
                  min(width + OPEN_MARGIN, MAX_WIDTH))),
             ('down', lambda: self.move_to(x, y, grasp_z, yaw, self.line)),
+            ('measure', lambda: self.metrics.grasp(self.grasp_point())),
             ('close',
              lambda: self.gripper.set_gripper_width(width - SQUEEZE)),
             ('attach', lambda: self.attach(held_size, held_centre, yaw)),
@@ -331,9 +362,11 @@ class PickPlace(Node):
             top_z = centre.position.z + obj.bbox.size.z / 2
             yaw = 2 * math.atan2(centre.orientation.z, centre.orientation.w)
 
+            self.metrics.start(name, centre.position.x, centre.position.y)
             failed = self.pick_and_place(
                 name, centre.position.x, centre.position.y, top_z,
                 obj.bbox.size.x, obj.bbox.size.y, yaw)
+            self.metrics.finish(failed)
             if failed:
                 self.get_logger().error(f'{name}: failed at "{failed}".')
                 return

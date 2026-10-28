@@ -1,0 +1,154 @@
+"""
+Measure each pick and append one row per object to a CSV file.
+
+Used by pick_place.py. The truth comes from spawner.py's record file
+(which object is which class) and from Gazebo (where each object really
+is, before and after the pick). The gripper's actual position comes from
+MoveIt's robot state.
+
+Columns:
+    run, speed: the run's label and MoveIt speed scaling.
+    object, true_class, predicted_class: the object and its two classes.
+    start_x, start_y: where the object really was before the pick (m).
+    detect_error_mm: perception's position vs the true position.
+    goal_x, goal_y: where the gripper was sent to grasp (m).
+    actual_x, actual_y: where the gripper really was at the grasp (m).
+    tracking_error_mm: the gripper's actual vs goal position.
+    grip_error_mm: the gripper's actual position vs the object's centre.
+    final_x, final_y, final_z: where the object ended up (m).
+    final_place: the bin it landed in, or belt / floor.
+    correct_bin: 1 if it is its own class's bin.
+    release_error_mm: distance from its own bin's centre.
+    upright: 1 if it still stands the way it was spawned: its own z axis
+        is less than UPRIGHT_TILT from vertical.
+    cycle_time_s: sim time from the first move to the last (s).
+    failure: the step that failed, empty if every step worked.
+"""
+
+import csv
+import json
+import math
+import os
+import re
+import subprocess
+import time
+
+# Half the width of a bin (m), and the largest tilt of an object's own
+# z axis from vertical that still counts as upright (rad).
+BIN_HALF = 0.12
+UPRIGHT_TILT = 0.1
+
+COLUMNS = [
+    'run', 'speed', 'object', 'true_class', 'predicted_class',
+    'start_x', 'start_y', 'detect_error_mm',
+    'goal_x', 'goal_y', 'actual_x', 'actual_y',
+    'tracking_error_mm', 'grip_error_mm',
+    'final_x', 'final_y', 'final_z', 'final_place', 'correct_bin',
+    'release_error_mm', 'upright', 'cycle_time_s', 'failure',
+]
+
+
+def gazebo_pose(name):
+    """
+    Return a model's true pose in Gazebo: (x, y, z, roll, pitch, yaw).
+
+    Asks Gazebo with the gz command line tool. That takes almost a
+    second, so it is only called outside the timed part of a pick.
+    Returns None if there is no model with that name.
+    """
+    out = subprocess.run(['gz', 'model', '-m', name, '-p'],
+                         capture_output=True, text=True, timeout=10).stdout
+    triples = re.findall(r'\[([-0-9.e]+) ([-0-9.e]+) ([-0-9.e]+)\]', out)
+    if len(triples) < 2:
+        return None
+    return tuple(float(v) for v in triples[0] + triples[1])
+
+
+def mm(a, b):
+    """Return the distance between two (x, y) points in millimetres."""
+    return round(math.dist(a, b) * 1000, 1)
+
+
+class Metrics:
+    """Collect one CSV row per pick and append it to the results file."""
+
+    def __init__(self, node, results, record, run, speed, bins, belt_z,
+                 bin_top):
+        """Load the spawned objects and remember the run's settings."""
+        self.node = node
+        self.results = os.path.expanduser(results)
+        self.run = run
+        self.speed = speed
+        self.bins = bins
+        self.belt_z = belt_z
+        self.bin_top = bin_top
+        with open(os.path.expanduser(record)) as f:
+            self.truth = json.load(f)
+        self.row = None
+
+    def start(self, predicted, x, y):
+        """Start a row for the object perception found at (x, y)."""
+        # The spawned object closest to the detection, and where it is.
+        obj = min(self.truth,
+                  key=lambda o: math.dist((x, y), (o['x'], o['y'])))
+        pose = gazebo_pose(obj['name'])
+        start = pose[:2] if pose else (obj['x'], obj['y'])
+
+        self.row = dict.fromkeys(COLUMNS, '')
+        self.row.update(
+            run=self.run, speed=self.speed, object=obj['name'],
+            true_class=obj['class'], predicted_class=predicted,
+            start_x=round(start[0], 4), start_y=round(start[1], 4),
+            detect_error_mm=mm((x, y), start),
+            goal_x=round(x, 4), goal_y=round(y, 4))
+        self.start_time = self.node.sim_now()
+
+    def grasp(self, actual):
+        """Record where the gripper really is when it grasps, from its Pose."""
+        goal = (self.row['goal_x'], self.row['goal_y'])
+        start = (self.row['start_x'], self.row['start_y'])
+        here = (actual.position.x, actual.position.y)
+        self.row.update(
+            actual_x=round(here[0], 4), actual_y=round(here[1], 4),
+            tracking_error_mm=mm(here, goal),
+            grip_error_mm=mm(here, start))
+        return True
+
+    def finish(self, failure):
+        """Measure where the object ended up and append the row."""
+        # Sim time first, so the measuring below is not counted.
+        elapsed = self.node.sim_now() - self.start_time
+        self.row['cycle_time_s'] = round(elapsed.nanoseconds / 1e9, 2)
+        self.row['failure'] = failure or ''
+
+        # Let the object settle in the bin, then ask Gazebo where it is.
+        time.sleep(1.0)
+        pose = gazebo_pose(self.row['object'])
+        if pose:
+            x, y, z, roll, pitch, _ = pose
+            place = self.place(x, y, z)
+            own = self.bins[self.row['true_class']]
+            self.row.update(
+                final_x=round(x, 4), final_y=round(y, 4), final_z=round(z, 4),
+                final_place=place,
+                correct_bin=int(place == self.row['true_class']),
+                release_error_mm=mm((x, y), own),
+                upright=int(math.cos(roll) * math.cos(pitch)
+                            > math.cos(UPRIGHT_TILT)))
+
+        # Append, with the header if the file is new.
+        new = not os.path.exists(self.results)
+        os.makedirs(os.path.dirname(self.results), exist_ok=True)
+        with open(self.results, 'a', newline='') as f:
+            writer = csv.DictWriter(f, fieldnames=COLUMNS)
+            if new:
+                writer.writeheader()
+            writer.writerow(self.row)
+
+    def place(self, x, y, z):
+        """Return the bin a point is in, or belt or floor."""
+        for name, (bx, by) in self.bins.items():
+            if (abs(x - bx) < BIN_HALF and abs(y - by) < BIN_HALF
+                    and z < self.bin_top):
+                return name
+        return 'belt' if z > self.belt_z - 0.01 else 'floor'
