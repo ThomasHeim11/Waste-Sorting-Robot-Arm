@@ -1,6 +1,10 @@
-# Limits for the Pilz planner
+# Limits for the Pilz planner (straight-line moves of the gripper).
+# Set close to the UR5e's own default linear move (movel: 1.2 m/s^2), and
+# low enough that 100 % speed stays within the joint limits in
+# joint_limits.yaml (5 rad/s^2) with the arm folded near the base: the
+# Setup Assistant's default 2.25 m/s^2 needed 6.0 rad/s^2 at the shoulder.
 cartesian_limits:
-  max_trans_vel: 1.0
-  max_trans_acc: 2.25
-  max_trans_dec: -5.0
+  max_trans_vel: 0.5
+  max_trans_acc: 1.0
+  max_trans_dec: -1.0
   max_rot_vel: 1.57
