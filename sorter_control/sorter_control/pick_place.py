@@ -124,6 +124,11 @@ class PickPlace(Node):
         self.add_obstacles()
         self.belt_obstacles = []
 
+        # Where the grasp point was last sent: for picking the nearest
+        # object next and for turning the wrist as little as possible.
+        self.gripper_xy = WAIT[:2]
+        self.gripper_yaw = 0.0
+
         # One CSV row per object: what happened and how well.
         self.metrics = Metrics(
             self, self.get_parameter('results').value,
@@ -261,7 +266,8 @@ class PickPlace(Node):
 
         The wrist turns yaw (rad) around world z, so the fingers close
         across the object. IK starts from the ready pose turned towards
-        the target, so the arm always takes the same shape: elbow up.
+        the target, so the arm always takes the same shape (elbow up), and
+        from the wrist's current angle, so it does not spin a full turn.
         """
         goal = Pose()
         goal.position.x = x
@@ -274,9 +280,12 @@ class PickPlace(Node):
         goal.orientation.y = math.sin(yaw / 2)
         goal.orientation.w = 0.0
 
-        # IK from the ready pose, with the base turned towards (x, y).
+        # IK from the ready pose, with the base turned towards (x, y) and
+        # the last wrist joint where it is now.
         seed = list(READY)
         seed[0] = math.atan2(y, x)
+        with self.moveit.get_planning_scene_monitor().read_only() as scene:
+            seed[5] = scene.current_state.get_joint_group_positions('arm')[5]
         state = RobotState(self.moveit.get_robot_model())
         state.set_joint_group_positions('arm', np.array(seed))
         if not state.set_from_ik('arm', goal, 'grasp_point', 1.0):
@@ -287,7 +296,22 @@ class PickPlace(Node):
 
         self.arm.set_start_state_to_current_state()
         self.arm.set_goal_state(robot_state=state)
-        return self.execute(params)
+        if not self.execute(params):
+            return False
+        self.gripper_xy, self.gripper_yaw = (x, y), yaw
+        return True
+
+    def best_yaw(self, yaw, length, width):
+        """
+        Return the grasp angle nearest the gripper's current angle.
+
+        The gripper is symmetric, so a rectangle gives the same grip every
+        180 degrees, and a square or round top every 90 degrees. Of those
+        angles, the nearest one turns the wrist the least.
+        """
+        square = abs(length - width) < SQUARE_TOLERANCE
+        period = math.pi / 2 if square else math.pi
+        return yaw + period * round((self.gripper_yaw - yaw) / period)
 
     def grip(self, width):
         """Wait until the arm is still, then set the gripper's width."""
@@ -346,6 +370,10 @@ class PickPlace(Node):
         bin_x, bin_y = BINS[name]
         release_z = BIN_TOP + RELEASE_CLEARANCE + hang
 
+        # At the bin the angle does not matter, so keep the wrist still:
+        # the gripper turns with the base, as much as the base turns.
+        bin_yaw = yaw + math.atan2(bin_y, bin_x) - math.atan2(y, x)
+
         steps = [
             ('above the object',
              lambda: self.move_to(x, y, top_z + ABOVE, yaw, self.free)),
@@ -356,12 +384,15 @@ class PickPlace(Node):
             ('attach', lambda: self.attach(held_size, held_centre, yaw)),
             ('lift', lambda: self.move_to(x, y, top_z + ABOVE, yaw, self.line)),
             ('above the bin',
-             lambda: self.move_to(bin_x, bin_y, release_z + ABOVE, yaw, self.free)),
-            ('lower', lambda: self.move_to(bin_x, bin_y, release_z, yaw, self.line)),
+             lambda: self.move_to(
+                 bin_x, bin_y, release_z + ABOVE, bin_yaw, self.free)),
+            ('lower',
+             lambda: self.move_to(bin_x, bin_y, release_z, bin_yaw, self.line)),
             ('open in the bin', lambda: self.grip(MAX_WIDTH)),
             ('detach', self.detach),
             ('up from the bin',
-             lambda: self.move_to(bin_x, bin_y, release_z + ABOVE, yaw, self.line)),
+             lambda: self.move_to(
+                 bin_x, bin_y, release_z + ABOVE, bin_yaw, self.line)),
         ]
         for step, move in steps:
             self.get_logger().info(f'{name}: {step}')
@@ -385,12 +416,9 @@ class PickPlace(Node):
         x, y = self.where_now(obj)
         centre = obj.bbox.center
         top_z = centre.position.z + obj.bbox.size.z / 2
-        yaw = 2 * math.atan2(centre.orientation.z, centre.orientation.w)
-
-        # A square or round top fits the gripper every 90 degrees: take the
-        # angle nearest straight, so the wrist turns as little as possible.
-        if abs(obj.bbox.size.x - obj.bbox.size.y) < SQUARE_TOLERANCE:
-            yaw = (yaw + math.pi / 4) % (math.pi / 2) - math.pi / 4
+        yaw = self.best_yaw(
+            2 * math.atan2(centre.orientation.z, centre.orientation.w),
+            obj.bbox.size.x, obj.bbox.size.y)
 
         self.metrics.start(name, x, y)
         failed = self.pick_and_place(
@@ -442,10 +470,13 @@ class PickPlace(Node):
                     f'The belt is clear. Left as unknown: {len(objects)}.')
                 return
 
-            # Pick them all from this one look. The objects still on the
-            # belt are obstacles for each pick.
+            # Pick them all from this one look, the nearest one next. The
+            # objects still on the belt are obstacles for each pick.
             left = list(objects)
-            for obj in known:
+            while known:
+                obj = min(known, key=lambda o: math.dist(
+                    self.where_now(o), self.gripper_xy))
+                known.remove(obj)
                 left.remove(obj)
                 self.avoid(left)
                 if self.sort_one(obj):

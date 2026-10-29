@@ -19,8 +19,6 @@ Columns:
     final_place: the bin it landed in, or belt / floor.
     correct_bin: 1 if it is its own class's bin.
     release_error_mm: distance from its own bin's centre.
-    upright: 1 if it still stands the way it was spawned: its own z axis
-        is less than UPRIGHT_TILT from vertical.
     cycle_time_s: sim time from the first move to the last (s).
     time_per_object_s: sim time since the last object was done (or since
         the run started), including looking and waiting: the throughput.
@@ -36,10 +34,8 @@ import re
 import subprocess
 import time
 
-# Half the width of a bin (m), and the largest tilt of an object's own
-# z axis from vertical that still counts as upright (rad).
+# Half the width of a bin (m).
 BIN_HALF = 0.12
-UPRIGHT_TILT = 0.1
 
 COLUMNS = [
     'run', 'speed', 'object', 'true_class', 'predicted_class',
@@ -47,7 +43,7 @@ COLUMNS = [
     'goal_x', 'goal_y', 'actual_x', 'actual_y',
     'tracking_error_mm', 'grip_error_mm',
     'final_x', 'final_y', 'final_z', 'final_place', 'correct_bin',
-    'release_error_mm', 'upright', 'cycle_time_s', 'time_per_object_s',
+    'release_error_mm', 'cycle_time_s', 'time_per_object_s',
     'failure',
 ]
 
@@ -146,16 +142,14 @@ class Metrics:
         time.sleep(1.0)
         pose = gazebo_pose(self.row['object'])
         if pose:
-            x, y, z, roll, pitch, _ = pose
+            x, y, z = pose[:3]
             place = self.place(x, y, z)
             own = self.bins[self.row['true_class']]
             self.row.update(
                 final_x=round(x, 4), final_y=round(y, 4), final_z=round(z, 4),
                 final_place=place,
                 correct_bin=int(place == self.row['true_class']),
-                release_error_mm=mm((x, y), own),
-                upright=int(math.cos(roll) * math.cos(pitch)
-                            > math.cos(UPRIGHT_TILT)))
+                release_error_mm=mm((x, y), own))
 
         # Append, with the header if the file is new.
         new = not os.path.exists(self.results)
