@@ -22,6 +22,8 @@ Columns:
     upright: 1 if it still stands the way it was spawned: its own z axis
         is less than UPRIGHT_TILT from vertical.
     cycle_time_s: sim time from the first move to the last (s).
+    time_per_object_s: sim time since the last object was done (or since
+        the run started), including looking and waiting: the throughput.
     failure: the step that failed, empty if every step worked, or
         not picked for an object the robot never picked (knocked off).
 """
@@ -45,7 +47,8 @@ COLUMNS = [
     'goal_x', 'goal_y', 'actual_x', 'actual_y',
     'tracking_error_mm', 'grip_error_mm',
     'final_x', 'final_y', 'final_z', 'final_place', 'correct_bin',
-    'release_error_mm', 'upright', 'cycle_time_s', 'failure',
+    'release_error_mm', 'upright', 'cycle_time_s', 'time_per_object_s',
+    'failure',
 ]
 
 
@@ -87,7 +90,12 @@ class Metrics:
             self.truth = json.load(f)
         self.row = None
         self.start_time = None
+        self.last_end = None
         self.done = set()
+
+    def begin(self):
+        """Mark the start of the run, for the first object's time."""
+        self.last_end = self.node.sim_now()
 
     def start(self, predicted, x, y):
         """Start a row for the object perception found at (x, y)."""
@@ -95,8 +103,12 @@ class Metrics:
         obj = min(self.truth,
                   key=lambda o: math.dist((x, y), (o['x'], o['y'])))
         self.done.add(obj['name'])
+        asked = self.node.sim_now()
         pose = gazebo_pose(obj['name'])
         start = pose[:2] if pose else (obj['x'], obj['y'])
+        if self.last_end is not None:
+            # Asking Gazebo is measuring, not work: leave it out.
+            self.last_end += self.node.sim_now() - asked
 
         self.row = dict.fromkeys(COLUMNS, '')
         self.row.update(
@@ -121,9 +133,13 @@ class Metrics:
     def finish(self, failure):
         """Measure where the object ended up and append the row."""
         # Sim time first, so the measuring below is not counted.
+        end = self.node.sim_now()
         if self.start_time is not None:
-            elapsed = self.node.sim_now() - self.start_time
+            elapsed = end - self.start_time
             self.row['cycle_time_s'] = round(elapsed.nanoseconds / 1e9, 2)
+            if self.last_end is not None:
+                since = end - self.last_end
+                self.row['time_per_object_s'] = round(since.nanoseconds / 1e9, 2)
         self.row['failure'] = failure or ''
 
         # Let the object settle in the bin, then ask Gazebo where it is.
@@ -149,6 +165,10 @@ class Metrics:
             if new:
                 writer.writeheader()
             writer.writerow(self.row)
+
+        # The next object's time starts now, after the measuring above.
+        if self.start_time is not None:
+            self.last_end = self.node.sim_now()
 
     def finish_rest(self):
         """

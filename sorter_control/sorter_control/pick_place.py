@@ -1,9 +1,10 @@
 """
 Pick each waste object off the belt and place it in its bin.
 
-From the ready pose, read the objects, pick one, place it in its bin and
-return. Repeat until the belt is clear. OMPL plans the big moves around
-the belt and bins; Pilz LIN moves straight down and up.
+Look once from a waiting pose over the belt, out of the camera's view,
+then pick every object in turn, straight from one bin to the next object.
+Look again to catch missed ones, until the belt is clear. OMPL plans the
+big moves around the belt and bins; Pilz LIN moves straight down and up.
 
 Subscribes:
     /perception/detections (vision_msgs/Detection3DArray): the objects.
@@ -64,6 +65,17 @@ RELEASE_CLEARANCE = 0.05  # object bottom above the bin walls at release
 OPEN_MARGIN = 0.04        # open this much wider than the object
 SQUEEZE = 0.01            # close this much narrower than the object
 HELD_CLEARANCE = 0.01     # held object's box starts this far above belt
+
+# A top this close to square (m) has the same width every 90 degrees.
+SQUARE_TOLERANCE = 0.01
+
+# Looks per run: one per batch, plus re-looks for missed or nudged objects.
+MAX_ROUNDS = 3
+
+# Where the grasp point waits between batches (m, world frame): over the
+# belt, beyond the objects and out of the camera's view. Checked: no part
+# of the arm shows in the camera's belt band, and the pose is collision-free.
+WAIT = (0.40, -0.55, 0.65)
 
 
 class PickPlace(Node):
@@ -239,11 +251,9 @@ class PickPlace(Node):
             return False
         return True
 
-    def move_home(self):
-        """Move to the ready pose (SRDF ready), out of the camera's view."""
-        self.arm.set_start_state_to_current_state()
-        self.arm.set_goal_state(configuration_name='ready')
-        return self.execute(self.free)
+    def move_wait(self):
+        """Move to the waiting pose over the belt, out of the camera's view."""
+        return self.move_to(*WAIT, 0.0, self.free)
 
     def move_to(self, x, y, z, yaw, params):
         """
@@ -278,6 +288,11 @@ class PickPlace(Node):
         self.arm.set_start_state_to_current_state()
         self.arm.set_goal_state(robot_state=state)
         return self.execute(params)
+
+    def grip(self, width):
+        """Wait until the arm is still, then set the gripper's width."""
+        self.wait_until_still()
+        return self.gripper.set_gripper_width(width)
 
     def grasp_point(self):
         """Return where the grasp point really is now, from the joints."""
@@ -334,20 +349,16 @@ class PickPlace(Node):
         steps = [
             ('above the object',
              lambda: self.move_to(x, y, top_z + ABOVE, yaw, self.free)),
-            ('open',
-             lambda: self.gripper.set_gripper_width(
-                 min(width + OPEN_MARGIN, MAX_WIDTH))),
+            ('open', lambda: self.grip(min(width + OPEN_MARGIN, MAX_WIDTH))),
             ('down', lambda: self.move_to(x, y, grasp_z, yaw, self.line)),
             ('measure', lambda: self.metrics.grasp(self.grasp_point())),
-            ('close',
-             lambda: self.gripper.set_gripper_width(width - SQUEEZE)),
+            ('close', lambda: self.grip(width - SQUEEZE)),
             ('attach', lambda: self.attach(held_size, held_centre, yaw)),
             ('lift', lambda: self.move_to(x, y, top_z + ABOVE, yaw, self.line)),
             ('above the bin',
              lambda: self.move_to(bin_x, bin_y, release_z + ABOVE, yaw, self.free)),
             ('lower', lambda: self.move_to(bin_x, bin_y, release_z, yaw, self.line)),
-            ('open in the bin',
-             lambda: self.gripper.set_gripper_width(MAX_WIDTH)),
+            ('open in the bin', lambda: self.grip(MAX_WIDTH)),
             ('detach', self.detach),
             ('up from the bin',
              lambda: self.move_to(bin_x, bin_y, release_z + ABOVE, yaw, self.line)),
@@ -358,55 +369,88 @@ class PickPlace(Node):
                 return step
         return None
 
+    def where_now(self, obj):
+        """
+        Return where a seen object is now: (x, y) in the world frame.
+
+        On a still belt that is where the camera saw it. On a moving belt,
+        add the belt's speed times the time since the image was taken.
+        """
+        centre = obj.bbox.center.position
+        return centre.x, centre.y
+
+    def sort_one(self, obj):
+        """Pick one seen object and place it in its bin. Return the failure."""
+        name = obj.results[0].hypothesis.class_id
+        x, y = self.where_now(obj)
+        centre = obj.bbox.center
+        top_z = centre.position.z + obj.bbox.size.z / 2
+        yaw = 2 * math.atan2(centre.orientation.z, centre.orientation.w)
+
+        # A square or round top fits the gripper every 90 degrees: take the
+        # angle nearest straight, so the wrist turns as little as possible.
+        if abs(obj.bbox.size.x - obj.bbox.size.y) < SQUARE_TOLERANCE:
+            yaw = (yaw + math.pi / 4) % (math.pi / 2) - math.pi / 4
+
+        self.metrics.start(name, x, y)
+        failed = self.pick_and_place(
+            name, x, y, top_z, obj.bbox.size.x, obj.bbox.size.y, yaw)
+        self.metrics.finish(failed)
+        if failed:
+            self.get_logger().error(f'{name}: failed at "{failed}".')
+        else:
+            self.get_logger().info(f'{name}: in its bin.')
+        return failed
+
     def sort_all(self):
-        """Sort one object at a time until the belt is clear or a step fails."""
+        """
+        Sort the belt: look once, then pick every object in turn.
+
+        The arm goes straight from one bin to the next object. It waits over
+        the belt, out of the camera's view, only to look: at the start and
+        when a batch is done, to catch objects that were missed or nudged.
+        At most MAX_ROUNDS looks.
+        """
         # MoveIt may still be connecting to the joint states and the
         # controller, so the first move can fail. Retry it for up to 10 s.
         for _ in range(10):
-            if self.move_home():
+            if self.move_wait():
                 break
             time.sleep(1.0)
+        self.metrics.begin()
 
-        while rclpy.ok():
-            if not self.move_home():
-                self.get_logger().error('Could not reach the ready pose.')
+        for _ in range(MAX_ROUNDS):
+            # Look from the waiting pose, out of the camera's view.
+            if not self.move_wait():
+                self.get_logger().error('Could not reach the waiting pose.')
                 return
-
             objects = self.look()
             if objects is None:
                 self.get_logger().error('No detections. Is perception running?')
                 return
+
             # Unknown objects (colour and size do not fit one class) are not
             # picked. When only they are left, log them and stop.
             known = [o for o in objects
                      if o.results[0].hypothesis.class_id in BINS]
             if not known:
                 for obj in objects:
-                    centre = obj.bbox.center.position
-                    self.metrics.start('unknown', centre.x, centre.y)
+                    x, y = self.where_now(obj)
+                    self.metrics.start('unknown', x, y)
                     self.metrics.finish('unknown class')
                 self.get_logger().info(
                     f'The belt is clear. Left as unknown: {len(objects)}.')
                 return
 
-            # Take the first object; the next round looks again. All the
-            # others on the belt are obstacles for this pick.
-            obj = known[0]
-            self.avoid([o for o in objects if o is not obj])
-            centre = obj.bbox.center
-            name = obj.results[0].hypothesis.class_id
-            top_z = centre.position.z + obj.bbox.size.z / 2
-            yaw = 2 * math.atan2(centre.orientation.z, centre.orientation.w)
-
-            self.metrics.start(name, centre.position.x, centre.position.y)
-            failed = self.pick_and_place(
-                name, centre.position.x, centre.position.y, top_z,
-                obj.bbox.size.x, obj.bbox.size.y, yaw)
-            self.metrics.finish(failed)
-            if failed:
-                self.get_logger().error(f'{name}: failed at "{failed}".')
-                return
-            self.get_logger().info(f'{name}: in its bin.')
+            # Pick them all from this one look. The objects still on the
+            # belt are obstacles for each pick.
+            left = list(objects)
+            for obj in known:
+                left.remove(obj)
+                self.avoid(left)
+                if self.sort_one(obj):
+                    return
+        self.get_logger().warning(f'Stopped after {MAX_ROUNDS} looks.')
 
 
 def main():

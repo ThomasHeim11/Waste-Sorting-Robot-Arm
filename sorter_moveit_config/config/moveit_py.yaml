@@ -22,10 +22,11 @@ plan_request_params:
   max_velocity_scaling_factor: 1.0
   max_acceleration_scaling_factor: 1.0
 
-# Free moves around the belt and bins.
+# Free moves around the belt and bins. The shortest of three paths, so the
+# moves are shorter and more alike from run to run.
 ompl_rrtc:
   plan_request_params:
-    planning_attempts: 1
+    planning_attempts: 3
     planning_pipeline: ompl
     planner_id: "RRTConnectkConfigDefault"
     planning_time: 2.0
