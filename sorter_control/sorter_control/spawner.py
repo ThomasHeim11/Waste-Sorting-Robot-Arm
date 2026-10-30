@@ -75,7 +75,7 @@ SPACING = 0.13
 
 # Moving belt: one of each class in a row upstream; the belt carries them
 # past the camera to the arm. Far enough apart (m) that the arm is done
-# with one before the next arrives: 0.35 m / 0.025 m/s = 14 s per object.
+# with one before the next arrives: 0.35 m / 0.02 m/s = 17.5 s per object.
 UPSTREAM_X = 0.40
 UPSTREAM_Y = (0.15, 0.50, 0.85, 1.20)
 

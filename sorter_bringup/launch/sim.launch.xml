@@ -46,9 +46,8 @@ torso is fixed to the world at the origin.-->
     args="-topic robot_description -name sorter"/>
 
 <!--Clock, the camera's colour image, depth image and calibration,
-Gazebo's create and remove services for spawner.py, the belt's speed (to
-Gazebo) and every model's pose (from Gazebo) for metrics.py. The joints
-go through ros2_control, not the bridge.-->
+Gazebo's create and remove services for spawner.py, and the belt's speed
+(to Gazebo). The joints go through ros2_control, not the bridge.-->
 <node pkg="ros_gz_bridge" exec="parameter_bridge"
     args="/clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock
           /camera/image@sensor_msgs/msg/Image[gz.msgs.Image
@@ -56,8 +55,7 @@ go through ros2_control, not the bridge.-->
           /camera/camera_info@sensor_msgs/msg/CameraInfo[gz.msgs.CameraInfo
           /world/sorting/create@ros_gz_interfaces/srv/SpawnEntity
           /world/sorting/remove@ros_gz_interfaces/srv/DeleteEntity
-          /model/conveyor/link/base_link/track_cmd_vel@std_msgs/msg/Float64]gz.msgs.Double
-          /world/sorting/pose/info@tf2_msgs/msg/TFMessage[gz.msgs.Pose_V"/>
+          /model/conveyor/link/base_link/track_cmd_vel@std_msgs/msg/Float64]gz.msgs.Double"/>
 
 <!--Starts the three controllers from controllers.yaml (joint states,
 arm and gripper) inside the controller_manager that gz_ros2_control runs.

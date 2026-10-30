@@ -97,13 +97,17 @@ BELT_TOPIC = '/model/conveyor/link/base_link/track_cmd_vel'
 BELT_DIR = -1.0      # the objects move this way along y
 CATCH_Y = WAIT[1]    # the catch line (m)
 CLOSE_TIME = 1.0     # gripper.py's time to open or close (s)
-MIN_LEAD = 4.0       # sim time the arm needs from waiting to caught (s)
 TRACK_GATE = 0.04    # a detection this close to a prediction is that object (m)
 SWEEP = 10.0         # other objects are obstacles where they go in this time (s)
 IDLE_TIMEOUT = 60.0  # stop if nothing new has come for this long (s)
 
+# Sim time the arm needs from the waiting pose until the fingers touch:
+# above the catch line ~1.6 s, down ~1.0 s, closing ~0.8 s, plus margin.
+# 4 s was too short: the first test was too late for one object.
+MIN_LEAD = 5.0
+
 # Catch steps that fail before the object is held: the run goes on.
-EARLY_STEPS = ('above the catch line', 'open', 'down on time')
+EARLY_STEPS = ('above the catch line', 'down on time')
 
 
 class PickPlace(Node):
@@ -115,7 +119,7 @@ class PickPlace(Node):
             Parameter('use_sim_time', value=True)])
         self.declare_parameter('speed', 0.4)
         self.declare_parameter('belt', 'still')
-        self.declare_parameter('belt_speed', 0.025)
+        self.declare_parameter('belt_speed', 0.02)
         self.declare_parameter('run', '')
         self.declare_parameter('results', '~/.ros/sorter_results.csv')
         self.declare_parameter('record', '~/.ros/sorter_objects.json')
@@ -403,21 +407,33 @@ class PickPlace(Node):
         Return the current sim time, read straight from /clock.
 
         The node's own clock only updates while the node spins, which this
-        node mostly does not, so it can be far behind.
+        node mostly does not, so it can be far behind. Tries again if no
+        clock message comes (for example when Gazebo stutters).
         """
-        _, msg = wait_for_message(Clock, self, '/clock', time_to_wait=5.0)
-        return Time.from_msg(msg.clock)
+        while True:
+            ok, msg = wait_for_message(Clock, self, '/clock', time_to_wait=5.0)
+            if ok:
+                return Time.from_msg(msg.clock)
+            self.get_logger().warning('No /clock for 5 s; trying again.')
 
     def sim_seconds(self):
         """Return the current sim time in seconds."""
         return self.sim_now().nanoseconds / 1e9
 
     def wait_until(self, t):
-        """Wait until sim time t (s). Return False if it has already passed."""
-        if self.sim_seconds() > t:
+        """
+        Wait until sim time t (s). Return False if it has already passed.
+
+        The sim runs at most as fast as real time, so sleeping half the
+        time left (wall time) never overshoots; near the end it checks
+        every 10 ms. Few checks, since each one reads /clock anew.
+        """
+        left = t - self.sim_seconds()
+        if left < 0:
             return False
-        while self.sim_seconds() < t:
-            time.sleep(0.005)
+        while left > 0:
+            time.sleep(max(left / 2, 0.01) if left > 0.05 else 0.01)
+            left = t - self.sim_seconds()
         return True
 
     def set_belt(self, speed):
@@ -642,8 +658,11 @@ class PickPlace(Node):
         """
         name, x, y = track['class'], track['x'], CATCH_Y
         width = self.across(track)
-        open_width = min(width + OPEN_MARGIN, MAX_WIDTH)
         close_width = width - SQUEEZE
+
+        # The gripper is already fully open: it opened in the bin (or at
+        # the start), and every object needs it wide open to slide in.
+        open_width = MAX_WIDTH
         yaw = self.best_yaw(math.pi / 2, 1.0, 0.0)  # fingers close along x
 
         tips_z = max(track['top_z'] - GRIP_DEPTH, BELT_Z + BELT_CLEARANCE)
@@ -660,7 +679,6 @@ class PickPlace(Node):
         steps = [
             ('above the catch line',
              lambda: self.move_to(x, y, track['top_z'] + ABOVE, yaw, self.free)),
-            ('open', lambda: self.grip(open_width)),
             ('down on time',
              lambda: self.move_to(
                  x, y, grasp_z, yaw, self.line, finish_at=down_at)),
@@ -678,6 +696,7 @@ class PickPlace(Node):
         name = track['class']
         x, y = self.predict(track, self.sim_seconds())
         self.metrics.start(name, x, y)
+        self.metrics.goal(track['x'], CATCH_Y)  # the gripper goes to the line
         failed = self.catch_and_place(track)
         self.metrics.finish(failed)
         if failed:

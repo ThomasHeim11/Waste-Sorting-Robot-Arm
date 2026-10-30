@@ -8,8 +8,9 @@ MoveIt's robot state.
 
 On a moving belt the objects move during a pick, so the truth is read
 from Gazebo's pose topic instead (fast), at the moment it is needed:
-detect_error_mm is then the predicted vs the true position, and
-grip_error_mm how far off centre the object sits in the closed gripper.
+detect_error_mm is then the predicted vs the true position, goal_x/y the
+catch point, and grip_error_mm how far off centre the object sits in the
+closed gripper.
 
 Columns:
     run, speed: the run's label and MoveIt speed scaling.
@@ -40,13 +41,10 @@ import re
 import subprocess
 import time
 
-from rclpy.wait_for_message import wait_for_message
-from tf2_msgs.msg import TFMessage
-
 # Half the width of a bin (m).
 BIN_HALF = 0.12
 
-# Gazebo's pose of every model, through the bridge: fast, unlike `gz model`.
+# Gazebo's pose of every model, read with the gz tool (see gazebo_positions).
 POSE_TOPIC = '/world/sorting/pose/info'
 
 COLUMNS = [
@@ -74,6 +72,28 @@ def gazebo_pose(name):
     if len(triples) < 2:
         return None
     return tuple(float(v) for v in triples[0] + triples[1])
+
+
+def gazebo_positions():
+    """
+    Return every model's true position in Gazebo: {name: (x, y, z)}.
+
+    One read of Gazebo's pose topic with the gz tool (about 0.2 s), fast
+    enough while the belt moves. The ROS bridge of this topic drops the
+    model names, so it cannot be used instead.
+    """
+    out = subprocess.run(['gz', 'topic', '-e', '-t', POSE_TOPIC, '-n', '1'],
+                         capture_output=True, text=True, timeout=10).stdout
+    positions = {}
+    for block in out.split('pose {')[1:]:
+        name = re.search(r'name: "([^"]+)"', block)
+        place = re.search(r'position \{([^}]*)\}', block)
+        if name and place:
+            # A coordinate that is exactly 0 is left out of the message.
+            xyz = dict(re.findall(r'([xyz]): ([-0-9.e]+)', place.group(1)))
+            positions[name.group(1)] = tuple(
+                float(xyz.get(k, 0.0)) for k in 'xyz')
+    return positions
 
 
 def mm(a, b):
@@ -111,17 +131,14 @@ class Metrics:
         Return where each spawned object really is now: {name: (x, y, z)}.
 
         Read from Gazebo's pose topic, which is fast enough to use while
-        the belt moves. Empty if no message comes.
+        the belt moves. Empty if Gazebo does not answer.
         """
-        ok, msg = wait_for_message(
-            TFMessage, self.node, POSE_TOPIC, time_to_wait=2.0)
-        if not ok:
-            return {}
         names = {o['name'] for o in self.truth}
-        return {t.child_frame_id: (t.transform.translation.x,
-                                   t.transform.translation.y,
-                                   t.transform.translation.z)
-                for t in msg.transforms if t.child_frame_id in names}
+        return {n: p for n, p in gazebo_positions().items() if n in names}
+
+    def goal(self, x, y):
+        """Set where the gripper is sent to grasp, if not where it was seen."""
+        self.row.update(goal_x=round(x, 4), goal_y=round(y, 4))
 
     def start(self, predicted, x, y):
         """
