@@ -7,7 +7,7 @@ that runs it.-->
   don't write out all the joints ourselves.-->
   <xacro:include filename="$(find ur_description)/urdf/inc/ur_joint_control.xacro"/>
 
-  <xacro:macro name="sorter_ros2_control" params="tf_prefix controllers_file">
+  <xacro:macro name="sorter_ros2_control" params="tf_prefix controllers_file kp">
 
     <!--The hardware is Gazebo. On a real robot this plugin would be UR's
     driver instead, and nothing else would change.-->
@@ -15,9 +15,17 @@ that runs it.-->
       <hardware>
         <plugin>gz_ros2_control/GazeboSimSystem</plugin>
       </hardware>
-      <!--The six joints, each with position/velocity/effort interfaces
-      and a starting angle.-->
-      <xacro:ur_joint_control_description tf_prefix="${tf_prefix}"/>
+      <!--The six joints, each with position/velocity/effort interfaces.
+      They start at the waiting pose over the belt (WAIT in pick_place.py,
+      read from /joint_states), so the first move is almost nothing
+      instead of a swing down from straight up.-->
+      <xacro:ur_joint_control_description tf_prefix="${tf_prefix}"
+          initial_positions="${dict(shoulder_pan_joint=-1.1393,
+                                    shoulder_lift_joint=-1.0331,
+                                    elbow_joint=1.5040,
+                                    wrist_1_joint=-2.0417,
+                                    wrist_2_joint=-1.5708,
+                                    wrist_3_joint=-2.7101)}"/>
 
       <!--The gripper's two finger joints. We send a position (how far
       each finger is from the centre, in metres) and read position and
@@ -44,6 +52,7 @@ that runs it.-->
       <plugin filename="gz_ros2_control-system"
               name="gz_ros2_control::GazeboSimROS2ControlPlugin">
         <parameters>${controllers_file}</parameters>
+        <position_proportional_gain>${kp}</position_proportional_gain>
       </plugin>
     </gazebo>
 
