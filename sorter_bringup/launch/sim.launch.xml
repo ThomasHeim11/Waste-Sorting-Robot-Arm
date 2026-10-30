@@ -8,6 +8,8 @@ cell, the robot spawned into it, its controllers, and RViz.-->
     description="Run Gazebo without the GUI client"/>
 <arg name="rviz" default="true"
     description="Start RViz alongside Gazebo"/>
+<arg name="kp" default="0.1"
+    description="Kp of Gazebo's joint position control (joint speed = kp × error × update_rate)"/>
 
 <!--Paths resolved from the installed packages. The robot lives in
 sorter_description, everything else in sorter_bringup.-->
@@ -33,7 +35,7 @@ The controllers file is passed in here, so the robot description does not
 depend on the bringup package.-->
 <node pkg="robot_state_publisher" exec="robot_state_publisher">
     <param name="robot_description"
-        value="$(command 'xacro $(var xacro_path) controllers_file:=$(var controllers_path)')"
+        value="$(command 'xacro $(var xacro_path) controllers_file:=$(var controllers_path) kp:=$(var kp)')"
         type="str"/>
     <param name="use_sim_time" value="true"/>
 </node>
@@ -43,16 +45,19 @@ torso is fixed to the world at the origin.-->
 <node pkg="ros_gz_sim" exec="create"
     args="-topic robot_description -name sorter"/>
 
-<!--Clock, the camera's colour image, depth image and calibration, and
-Gazebo's create and remove services for spawner.py. The joints go
-through ros2_control, not the bridge.-->
+<!--Clock, the camera's colour image, depth image and calibration,
+Gazebo's create and remove services for spawner.py, the belt's speed (to
+Gazebo) and every model's pose (from Gazebo) for metrics.py. The joints
+go through ros2_control, not the bridge.-->
 <node pkg="ros_gz_bridge" exec="parameter_bridge"
     args="/clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock
           /camera/image@sensor_msgs/msg/Image[gz.msgs.Image
           /camera/depth_image@sensor_msgs/msg/Image[gz.msgs.Image
           /camera/camera_info@sensor_msgs/msg/CameraInfo[gz.msgs.CameraInfo
           /world/sorting/create@ros_gz_interfaces/srv/SpawnEntity
-          /world/sorting/remove@ros_gz_interfaces/srv/DeleteEntity"/>
+          /world/sorting/remove@ros_gz_interfaces/srv/DeleteEntity
+          /model/conveyor/link/base_link/track_cmd_vel@std_msgs/msg/Float64]gz.msgs.Double
+          /world/sorting/pose/info@tf2_msgs/msg/TFMessage[gz.msgs.Pose_V"/>
 
 <!--Starts the three controllers from controllers.yaml (joint states,
 arm and gripper) inside the controller_manager that gz_ros2_control runs.

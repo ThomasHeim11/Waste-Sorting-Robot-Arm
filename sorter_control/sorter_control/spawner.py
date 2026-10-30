@@ -12,13 +12,22 @@ Sets:
         angles on the belt, from `seed`. The same seed always gives the
         same set.
 
+With area upstream (for the moving belt), the set is instead one object
+of each class in a row upstream of the camera, for the belt to carry in.
+
+The belt is stopped first, in case the last run was stopped while it ran.
+
 Services (through ros_gz_bridge):
     /world/sorting/create (ros_gz_interfaces/SpawnEntity)
     /world/sorting/remove (ros_gz_interfaces/DeleteEntity)
 
+Publishes:
+    /model/conveyor/link/base_link/track_cmd_vel (std_msgs/Float64): 0.
+
 ROS parameters:
     set (str): fixed or random.
-    seed (int): random seed for the random set.
+    area (str): belt (in the camera's view) or upstream (moving belt).
+    seed (int): random seed for the random set, or the upstream order.
     record (str): file the spawned set is written to (JSON).
 """
 
@@ -26,11 +35,13 @@ import json
 import math
 import os
 import random
+import time
 
 import rclpy
 from rclpy.node import Node
 from ros_gz_interfaces.msg import Entity
 from ros_gz_interfaces.srv import DeleteEntity, SpawnEntity
+from std_msgs.msg import Float64
 
 # Height of the belt surface in the world frame (m).
 BELT_Z = 0.4
@@ -62,6 +73,19 @@ AREA_X = (0.33, 0.47)
 AREA_Y = (-0.30, 0.30)
 SPACING = 0.13
 
+# Moving belt: one of each class in a row upstream; the belt carries them
+# past the camera to the arm. Far enough apart (m) that the arm is done
+# with one before the next arrives: 0.35 m / 0.025 m/s = 14 s per object.
+UPSTREAM_X = 0.40
+UPSTREAM_Y = (0.15, 0.50, 0.85, 1.20)
+
+# Paper lies along the belt, so its short side (7 cm) is across it, where
+# the gripper closes. The rest are square or round.
+UPSTREAM_YAW = {'paper': math.pi / 2}
+
+# The belt's speed (m/s), through ros_gz_bridge.
+BELT_TOPIC = '/model/conveyor/link/base_link/track_cmd_vel'
+
 # One model in Gazebo. Friction 1.0, the same as the fingertips.
 SDF = """<?xml version="1.0"?>
 <sdf version="1.8">
@@ -91,6 +115,7 @@ class Spawner(Node):
         """Declare the parameters and connect to Gazebo's services."""
         super().__init__('spawner')
         self.declare_parameter('set', 'fixed')
+        self.declare_parameter('area', 'belt')
         self.declare_parameter('seed', 0)
         self.declare_parameter(
             'record', os.path.expanduser('~/.ros/sorter_objects.json'))
@@ -99,6 +124,7 @@ class Spawner(Node):
             SpawnEntity, '/world/sorting/create')
         self.remove_client = self.create_client(
             DeleteEntity, '/world/sorting/remove')
+        self.belt = self.create_publisher(Float64, BELT_TOPIC, 10)
 
     def call(self, client, request):
         """Call a service and wait for the answer. Return True on success."""
@@ -125,6 +151,26 @@ class Spawner(Node):
                     objects.append((cls, x, y, yaw))
                     break
         return objects
+
+    def upstream_set(self, seed):
+        """
+        Return one object of each class in a row upstream of the camera.
+
+        Seed 0 keeps the classes in a fixed order; any other seed shuffles
+        them, the same way every time.
+        """
+        classes = list(OBJECTS)
+        if seed:
+            random.Random(seed).shuffle(classes)
+        return [(cls, UPSTREAM_X, y, UPSTREAM_YAW.get(cls, 0.0))
+                for cls, y in zip(classes, UPSTREAM_Y)]
+
+    def stop_belt(self):
+        """Stop the belt, so the new set lies still until a run starts it."""
+        # A few times: the first message can come before the bridge connects.
+        for _ in range(3):
+            self.belt.publish(Float64(data=0.0))
+            time.sleep(0.2)
 
     def remove_last(self, record):
         """
@@ -163,12 +209,18 @@ class Spawner(Node):
 
     def run(self):
         """Replace the last set with the new one and record it."""
+        self.stop_belt()
+
         which = self.get_parameter('set').value
         record = self.get_parameter('record').value
-        if which == 'fixed':
+        seed = self.get_parameter('seed').value
+        if self.get_parameter('area').value == 'upstream':
+            which = 'upstream'
+            objects = self.upstream_set(seed)
+        elif which == 'fixed':
             objects = FIXED
         else:
-            objects = self.random_set(self.get_parameter('seed').value)
+            objects = self.random_set(seed)
 
         # New names after the last set's: Gazebo removes the old objects
         # a moment later, and a name still in use cannot be spawned.

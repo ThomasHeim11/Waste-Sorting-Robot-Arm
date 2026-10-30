@@ -6,6 +6,11 @@ Used by pick_place.py. The truth comes from spawner.py's record file
 is, before and after the pick). The gripper's actual position comes from
 MoveIt's robot state.
 
+On a moving belt the objects move during a pick, so the truth is read
+from Gazebo's pose topic instead (fast), at the moment it is needed:
+detect_error_mm is then the predicted vs the true position, and
+grip_error_mm how far off centre the object sits in the closed gripper.
+
 Columns:
     run, speed: the run's label and MoveIt speed scaling.
     object, true_class, predicted_class: the object and its two classes.
@@ -23,7 +28,8 @@ Columns:
     time_per_object_s: sim time since the last object was done (or since
         the run started), including looking and waiting: the throughput.
     failure: the step that failed, empty if every step worked, or
-        not picked for an object the robot never picked (knocked off).
+        not picked for an object the robot never picked (knocked off),
+        or missed for one that came too soon on a moving belt.
 """
 
 import csv
@@ -34,8 +40,14 @@ import re
 import subprocess
 import time
 
+from rclpy.wait_for_message import wait_for_message
+from tf2_msgs.msg import TFMessage
+
 # Half the width of a bin (m).
 BIN_HALF = 0.12
+
+# Gazebo's pose of every model, through the bridge: fast, unlike `gz model`.
+POSE_TOPIC = '/world/sorting/pose/info'
 
 COLUMNS = [
     'run', 'speed', 'object', 'true_class', 'predicted_class',
@@ -73,9 +85,10 @@ class Metrics:
     """Collect one CSV row per pick and append it to the results file."""
 
     def __init__(self, node, results, record, run, speed, bins, belt_z,
-                 bin_top):
+                 bin_top, moving=False):
         """Load the spawned objects and remember the run's settings."""
         self.node = node
+        self.moving = moving
         self.results = os.path.expanduser(results)
         self.run = run
         self.speed = speed
@@ -93,15 +106,45 @@ class Metrics:
         """Mark the start of the run, for the first object's time."""
         self.last_end = self.node.sim_now()
 
+    def true_positions(self):
+        """
+        Return where each spawned object really is now: {name: (x, y, z)}.
+
+        Read from Gazebo's pose topic, which is fast enough to use while
+        the belt moves. Empty if no message comes.
+        """
+        ok, msg = wait_for_message(
+            TFMessage, self.node, POSE_TOPIC, time_to_wait=2.0)
+        if not ok:
+            return {}
+        names = {o['name'] for o in self.truth}
+        return {t.child_frame_id: (t.transform.translation.x,
+                                   t.transform.translation.y,
+                                   t.transform.translation.z)
+                for t in msg.transforms if t.child_frame_id in names}
+
     def start(self, predicted, x, y):
-        """Start a row for the object perception found at (x, y)."""
-        # The spawned object closest to the detection, and where it is.
-        obj = min(self.truth,
-                  key=lambda o: math.dist((x, y), (o['x'], o['y'])))
-        self.done.add(obj['name'])
+        """
+        Start a row for the object perception found at (x, y).
+
+        On a still belt (x, y) is where the camera saw it. On a moving
+        belt it is where the object should be now, so it is compared with
+        where the objects really are now.
+        """
         asked = self.node.sim_now()
-        pose = gazebo_pose(obj['name'])
-        start = pose[:2] if pose else (obj['x'], obj['y'])
+        here = self.true_positions() if self.moving else {}
+        left = [o for o in self.truth
+                if o['name'] in here and o['name'] not in self.done]
+        if left:
+            obj = min(left, key=lambda o: math.dist((x, y), here[o['name']][:2]))
+            start = here[obj['name']][:2]
+        else:
+            # The spawned object closest to the detection, and where it is.
+            obj = min(self.truth,
+                      key=lambda o: math.dist((x, y), (o['x'], o['y'])))
+            pose = gazebo_pose(obj['name'])
+            start = pose[:2] if pose else (obj['x'], obj['y'])
+        self.done.add(obj['name'])
         if self.last_end is not None:
             # Asking Gazebo is measuring, not work: leave it out.
             self.last_end += self.node.sim_now() - asked
@@ -119,6 +162,11 @@ class Metrics:
         """Record where the gripper really is when it grasps, from its Pose."""
         goal = (self.row['goal_x'], self.row['goal_y'])
         start = (self.row['start_x'], self.row['start_y'])
+        if self.moving:
+            # The object has moved since the start: compare with where it is.
+            now = self.true_positions().get(self.row['object'])
+            if now:
+                start = now[:2]
         here = (actual.position.x, actual.position.y)
         self.row.update(
             actual_x=round(here[0], 4), actual_y=round(here[1], 4),
@@ -140,7 +188,8 @@ class Metrics:
 
         # Let the object settle in the bin, then ask Gazebo where it is.
         time.sleep(1.0)
-        pose = gazebo_pose(self.row['object'])
+        pose = (self.true_positions().get(self.row['object']) if self.moving
+                else gazebo_pose(self.row['object']))
         if pose:
             x, y, z = pose[:3]
             place = self.place(x, y, z)
