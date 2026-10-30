@@ -8,6 +8,8 @@ cell, the robot spawned into it, its controllers, and RViz.-->
     description="Run Gazebo without the GUI client"/>
 <arg name="rviz" default="true"
     description="Start RViz alongside Gazebo"/>
+<arg name="kp" default="0.1"
+    description="Kp of Gazebo's joint position control (joint speed = kp × error × update_rate)"/>
 
 <!--Paths resolved from the installed packages. The robot lives in
 sorter_description, everything else in sorter_bringup.-->
@@ -33,7 +35,7 @@ The controllers file is passed in here, so the robot description does not
 depend on the bringup package.-->
 <node pkg="robot_state_publisher" exec="robot_state_publisher">
     <param name="robot_description"
-        value="$(command 'xacro $(var xacro_path) controllers_file:=$(var controllers_path)')"
+        value="$(command 'xacro $(var xacro_path) controllers_file:=$(var controllers_path) kp:=$(var kp)')"
         type="str"/>
     <param name="use_sim_time" value="true"/>
 </node>
