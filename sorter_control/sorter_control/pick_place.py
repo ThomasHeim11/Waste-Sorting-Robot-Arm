@@ -5,6 +5,7 @@ Look once from a waiting pose over the belt, out of the camera's view,
 then pick every object in turn, straight from one bin to the next object.
 Look again to catch missed ones, until the belt is clear. OMPL plans the
 big moves around the belt and bins; Pilz LIN moves straight down and up.
+What the arm must not hit is kept in MoveIt's planning scene (scene.py).
 
 Subscribes:
     /perception/detections (vision_msgs/Detection3DArray): the objects.
@@ -25,7 +26,6 @@ from moveit.core.robot_state import RobotState
 from moveit.planning import MoveItPy, PlanRequestParameters
 from moveit.utils import create_params_file_from_dict
 from moveit_configs_utils import MoveItConfigsBuilder
-from moveit_msgs.msg import AttachedCollisionObject, CollisionObject
 import numpy as np
 import rclpy
 from rclpy.action import ActionClient
@@ -36,9 +36,9 @@ from rclpy.time import Time
 from rclpy.wait_for_message import wait_for_message
 from rosgraph_msgs.msg import Clock
 from sensor_msgs.msg import JointState
-from shape_msgs.msg import SolidPrimitive
 from sorter_control.gripper import Gripper, MAX_WIDTH
 from sorter_control.metrics import Metrics
+from sorter_control.scene import Scene
 from vision_msgs.msg import Detection3DArray
 
 # Bin centre (x, y) per class, world frame (sorting.world).
@@ -121,8 +121,9 @@ class PickPlace(Node):
         self.free = self.plan_params('ompl_rrtc', speed)
         self.line = self.plan_params('pilz_lin', speed)
 
-        self.add_obstacles()
-        self.belt_obstacles = []
+        # The belt and bins as obstacles; the objects come with each look.
+        self.scene = Scene(self.moveit)
+        self.scene.add_obstacles(BINS, BELT_Z, BIN_TOP)
 
         # Where the grasp point was last sent: for picking the nearest
         # object next and for turning the wrist as little as possible.
@@ -141,94 +142,6 @@ class PickPlace(Node):
         params.max_velocity_scaling_factor = speed
         params.max_acceleration_scaling_factor = speed
         return params
-
-    def box(self, name, size, centre, yaw=0.0):
-        """Return a box CollisionObject in the world frame, turned yaw (rad)."""
-        pose = Pose()
-        pose.position.x, pose.position.y, pose.position.z = centre
-        pose.orientation.z = math.sin(yaw / 2)
-        pose.orientation.w = math.cos(yaw / 2)
-
-        box = CollisionObject()
-        box.header.frame_id = 'world'
-        box.id = name
-        box.operation = CollisionObject.ADD
-        box.primitives.append(
-            SolidPrimitive(type=SolidPrimitive.BOX, dimensions=list(size)))
-        box.primitive_poses.append(pose)
-        return box
-
-    def add_obstacles(self):
-        """
-        Add the belt and bins to MoveIt's planning scene as boxes.
-
-        The objects are left out, since the gripper must reach them.
-        """
-        # Name: (size x, y, z), (centre x, y, z). Belt box: floor to surface.
-        boxes = {'belt': ((0.3, 2.5, BELT_Z), (0.4, 0.0, BELT_Z / 2))}
-        for name, (x, y) in BINS.items():
-            boxes[f'bin_{name}'] = ((0.24, 0.24, BIN_TOP), (x, y, BIN_TOP / 2))
-
-        with self.moveit.get_planning_scene_monitor().read_write() as scene:
-            for name, (size, centre) in boxes.items():
-                scene.apply_collision_object(self.box(name, size, centre))
-            scene.current_state.update()
-
-    def avoid(self, objects):
-        """
-        Make objects on the belt obstacles in MoveIt's planning scene.
-
-        Replaces the last round's. Each is a box with its measured size,
-        place and angle, so MoveIt plans the arm and the held object
-        around them.
-        """
-        old, self.belt_obstacles = self.belt_obstacles, []
-        with self.moveit.get_planning_scene_monitor().read_write() as scene:
-            for name in old:
-                scene.apply_collision_object(
-                    CollisionObject(id=name, operation=CollisionObject.REMOVE))
-            for i, obj in enumerate(objects):
-                centre, size = obj.bbox.center, obj.bbox.size
-                yaw = 2 * math.atan2(centre.orientation.z, centre.orientation.w)
-                name = f'belt_object_{i}'
-                scene.apply_collision_object(self.box(
-                    name, (size.x, size.y, size.z),
-                    (centre.position.x, centre.position.y, centre.position.z),
-                    yaw))
-                self.belt_obstacles.append(name)
-            scene.current_state.update()
-
-    def attach(self, size, centre, yaw):
-        """
-        Attach the grasped object to the gripper in MoveIt's planning scene.
-
-        MoveIt then plans with the object hanging under the gripper and
-        keeps it clear of the belt and the bins. The gripper may touch it.
-        """
-        held = AttachedCollisionObject()
-        held.link_name = 'grasp_point'
-        held.object = self.box('held_object', size, centre, yaw)
-        held.touch_links = ['gripper_base', 'left_finger', 'right_finger']
-        with self.moveit.get_planning_scene_monitor().read_write() as scene:
-            scene.process_attached_collision_object(held)
-            scene.current_state.update()
-        return True
-
-    def detach(self):
-        """Detach the released object and remove it from the planning scene."""
-        # Detaching puts the object back in the world; then remove it there.
-        held = AttachedCollisionObject()
-        held.link_name = 'grasp_point'
-        held.object.id = 'held_object'
-        held.object.operation = CollisionObject.REMOVE
-        gone = CollisionObject()
-        gone.id = 'held_object'
-        gone.operation = CollisionObject.REMOVE
-        with self.moveit.get_planning_scene_monitor().read_write() as scene:
-            scene.process_attached_collision_object(held)
-            scene.apply_collision_object(gone)
-            scene.current_state.update()
-        return True
 
     def wait_until_still(self, timeout=2.0):
         """
@@ -381,7 +294,7 @@ class PickPlace(Node):
             ('down', lambda: self.move_to(x, y, grasp_z, yaw, self.line)),
             ('measure', lambda: self.metrics.grasp(self.grasp_point())),
             ('close', lambda: self.grip(width - SQUEEZE)),
-            ('attach', lambda: self.attach(held_size, held_centre, yaw)),
+            ('attach', lambda: self.scene.attach(held_size, held_centre, yaw)),
             ('lift', lambda: self.move_to(x, y, top_z + ABOVE, yaw, self.line)),
             ('above the bin',
              lambda: self.move_to(
@@ -389,7 +302,7 @@ class PickPlace(Node):
             ('lower',
              lambda: self.move_to(bin_x, bin_y, release_z, bin_yaw, self.line)),
             ('open in the bin', lambda: self.grip(MAX_WIDTH)),
-            ('detach', self.detach),
+            ('detach', self.scene.detach),
             ('up from the bin',
              lambda: self.move_to(
                  bin_x, bin_y, release_z + ABOVE, bin_yaw, self.line)),
@@ -401,12 +314,7 @@ class PickPlace(Node):
         return None
 
     def where_now(self, obj):
-        """
-        Return where a seen object is now: (x, y) in the world frame.
-
-        On a still belt that is where the camera saw it. On a moving belt,
-        add the belt's speed times the time since the image was taken.
-        """
+        """Return where a seen object is: (x, y) in the world frame."""
         centre = obj.bbox.center.position
         return centre.x, centre.y
 
@@ -478,7 +386,7 @@ class PickPlace(Node):
                     self.where_now(o), self.gripper_xy))
                 known.remove(obj)
                 left.remove(obj)
-                self.avoid(left)
+                self.scene.avoid(left)
                 if self.sort_one(obj):
                     return
         self.get_logger().warning(f'Stopped after {MAX_ROUNDS} looks.')
