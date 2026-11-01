@@ -73,11 +73,13 @@ AREA_X = (0.33, 0.47)
 AREA_Y = (-0.30, 0.30)
 SPACING = 0.13
 
-# Moving belt: one of each class in a row upstream; the belt carries them
-# past the camera to the arm. Far enough apart (m) that the arm is done
-# with one before the next arrives: 0.35 m / 0.02 m/s = 17.5 s per object.
+# Moving belt: one of each class in a row; the belt carries them past the
+# camera to the arm. Far enough apart (m) that the arm is done with one
+# before the next arrives: 0.35 m / 0.02 m/s = 17.5 s per object. The first
+# starts in the camera's view, 0.40 m before the catch line (y = -0.55),
+# so a run does not begin with a long wait.
 UPSTREAM_X = 0.40
-UPSTREAM_Y = (0.15, 0.50, 0.85, 1.20)
+UPSTREAM_Y = (-0.15, 0.20, 0.55, 0.90)
 
 # Paper lies along the belt, so its short side (7 cm) is across it, where
 # the gripper closes. The rest are square or round.
