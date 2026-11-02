@@ -1,29 +1,26 @@
 """
-Pick each waste object off the belt and place it in its bin.
+Catch each waste object off the moving belt and place it in its bin.
 
-Look once from a waiting pose over the belt, out of the camera's view,
-then pick every object in turn, straight from one bin to the next object.
-Look again to catch missed ones, until the belt is clear. OMPL plans the
-big moves around the belt and bins; Pilz LIN moves straight down and up.
-What the arm must not hit is kept in MoveIt's planning scene (scene.py).
-
-With belt moving, the belt runs all the time instead. The camera sees each
-object as it passes (the see area) and the arm catches it at the catch
-line under the waiting pose (the pick area): it goes down timed so the
-fingers, open across the belt, are down just before the object arrives.
+The belt runs all the time. The camera sees each object as it passes (the
+see area), and the objects are remembered in a list of tracks: where and
+when each was seen, so where it is now can be predicted. The arm waits
+over the belt, out of the camera's view, and catches each object at the
+catch line under the waiting pose (the pick area): it goes down timed so
+the fingers, open across the belt, are down just before the object
+arrives. OMPL plans the big moves around the belt and bins; Pilz LIN moves
+straight down and up. What the arm must not hit is kept in MoveIt's
+planning scene (scene.py).
 
 Subscribes:
     /perception/detections (vision_msgs/Detection3DArray): the objects.
 
 Publishes:
     /model/conveyor/link/base_link/track_cmd_vel (std_msgs/Float64):
-        the belt's speed, when moving.
+        the belt's speed.
 
 ROS parameters:
     speed (float): MoveIt velocity and acceleration scaling, 0-1.
-    belt (str): still (pick from a still belt) or moving (catch each
-        object while the belt runs).
-    belt_speed (float): the belt's speed when moving (m/s).
+    belt_speed (float): the belt's speed (m/s).
     run (str): label for this run in the results file.
     results (str): CSV file that metrics.py appends one row per object to.
     record (str): spawner.py's record file: which object is which class.
@@ -75,19 +72,15 @@ GRIP_DEPTH = 0.04         # fingertips below the object's top
 BELT_CLEARANCE = 0.01     # fingertips never closer to the belt
 TIP_BELOW_GRASP = 0.02    # fingertips below grasp_point (gripper.xacro)
 RELEASE_CLEARANCE = 0.05  # object bottom above the bin walls at release
-OPEN_MARGIN = 0.04        # open this much wider than the object
 SQUEEZE = 0.01            # close this much narrower than the object
 HELD_CLEARANCE = 0.01     # held object's box starts this far above belt
 
 # A top this close to square (m) has the same width every 90 degrees.
 SQUARE_TOLERANCE = 0.01
 
-# Looks per run: one per batch, plus re-looks for missed or nudged objects.
-MAX_ROUNDS = 3
-
-# Where the grasp point waits between batches (m, world frame): over the
-# belt, beyond the objects and out of the camera's view. Checked: no part
-# of the arm shows in the camera's belt band, and the pose is collision-free.
+# Where the grasp point waits between catches (m, world frame): over the
+# belt, out of the camera's view. Checked: no part of the arm shows in the
+# camera's belt band, and the pose is collision-free.
 WAIT = (0.40, -0.55, 0.65)
 
 # Moving belt. The belt carries the objects towards -y: past the camera
@@ -118,7 +111,6 @@ class PickPlace(Node):
         super().__init__('pick_place', parameter_overrides=[
             Parameter('use_sim_time', value=True)])
         self.declare_parameter('speed', 0.4)
-        self.declare_parameter('belt', 'still')
         self.declare_parameter('belt_speed', 0.02)
         self.declare_parameter('run', '')
         self.declare_parameter('results', '~/.ros/sorter_results.csv')
@@ -145,7 +137,7 @@ class PickPlace(Node):
         execution.enable_execution_duration_monitoring(False)
 
         # Wait for the arm controller. MoveIt's own connections may take
-        # longer; sort_all() retries the first move for that.
+        # longer; catch_all() retries the first move for that.
         ActionClient(self, FollowJointTrajectory,
                      '/joint_trajectory_controller/follow_joint_trajectory'
                      ).wait_for_server()
@@ -159,13 +151,10 @@ class PickPlace(Node):
         self.scene = Scene(self.moveit)
         self.scene.add_obstacles(BINS, BELT_Z, BIN_TOP)
 
-        # Where the grasp point was last sent: for picking the nearest
-        # object next and for turning the wrist as little as possible.
-        self.gripper_xy = WAIT[:2]
+        # The wrist's last angle, for turning it as little as possible.
         self.gripper_yaw = 0.0
 
-        # Moving belt: its speed, and the objects seen on it so far.
-        self.moving = self.get_parameter('belt').value == 'moving'
+        # The belt: its speed, and the objects seen on it so far.
         self.belt_speed = self.get_parameter('belt_speed').value
         self.belt = self.create_publisher(Float64, BELT_TOPIC, 10)
         self.tracks = []
@@ -175,8 +164,7 @@ class PickPlace(Node):
             self, self.get_parameter('results').value,
             self.get_parameter('record').value,
             self.get_parameter('run').value, speed, BINS, BELT_Z, BIN_TOP,
-            moving=self.moving,
-            belt_velocity=BELT_DIR * self.belt_speed if self.moving else 0.0)
+            belt_velocity=BELT_DIR * self.belt_speed)
 
     def plan_params(self, name, speed):
         """Return planner settings `name` (moveit_py.yaml) at a speed."""
@@ -290,7 +278,7 @@ class PickPlace(Node):
         self.arm.set_goal_state(robot_state=state)
         if not self.execute(params, finish_at):
             return False
-        self.gripper_xy, self.gripper_yaw = (x, y), yaw
+        self.gripper_yaw = yaw
         return True
 
     def best_yaw(self, yaw, length, width):
@@ -381,34 +369,6 @@ class PickPlace(Node):
                 return msg.detections
         return None
 
-    def pick_and_place(self, name, x, y, top_z, length, width, yaw):
-        """
-        Pick one object and place it in its bin.
-
-        Return the step that failed, or None if all worked.
-        """
-        # Grip height, and how far the object hangs below the grasp point.
-        tips_z = max(top_z - GRIP_DEPTH, BELT_Z + BELT_CLEARANCE)
-        grasp_z = tips_z + TIP_BELOW_GRASP
-        hang = grasp_z - BELT_Z
-
-        # The held object as a box for MoveIt, from just above the belt to
-        # its top, so it does not touch the belt when the lift starts.
-        held_size = (length, width, top_z - BELT_Z - HELD_CLEARANCE)
-        held_centre = (x, y, (top_z + BELT_Z + HELD_CLEARANCE) / 2)
-
-        steps = [
-            ('above the object',
-             lambda: self.move_to(x, y, top_z + ABOVE, yaw, self.free)),
-            ('open', lambda: self.grip(min(width + OPEN_MARGIN, MAX_WIDTH))),
-            ('down', lambda: self.move_to(x, y, grasp_z, yaw, self.line)),
-            ('measure', lambda: self.metrics.grasp(self.grasp_point())),
-            ('close', lambda: self.grip(width - SQUEEZE)),
-            ('attach', lambda: self.scene.attach(held_size, held_centre, yaw)),
-            ('lift', lambda: self.move_to(x, y, top_z + ABOVE, yaw, self.line)),
-        ] + self.bin_steps(name, x, y, yaw, hang)
-        return self.run_steps(name, steps)
-
     def bin_steps(self, name, x, y, yaw, hang):
         """Return the steps from the lifted object to back up from its bin."""
         # Release height: object bottom just above the bin walls.
@@ -438,11 +398,6 @@ class PickPlace(Node):
             if not move():
                 return step
         return None
-
-    def where_now(self, obj):
-        """Return where a seen object is: (x, y) in the world frame."""
-        centre = obj.bbox.center.position
-        return centre.x, centre.y
 
     def predict(self, track, t):
         """Return where a tracked object is at sim time t (s): (x, y)."""
@@ -490,79 +445,6 @@ class PickPlace(Node):
             return max(track['length'], track['width'])  # square or round
         return (abs(track['length'] * math.cos(track['yaw']))
                 + abs(track['width'] * math.sin(track['yaw'])))
-
-    def sort_one(self, obj):
-        """Pick one seen object and place it in its bin. Return the failure."""
-        name = obj.results[0].hypothesis.class_id
-        x, y = self.where_now(obj)
-        centre = obj.bbox.center
-        top_z = centre.position.z + obj.bbox.size.z / 2
-        yaw = self.best_yaw(
-            2 * math.atan2(centre.orientation.z, centre.orientation.w),
-            obj.bbox.size.x, obj.bbox.size.y)
-
-        self.metrics.start(name, x, y)
-        failed = self.pick_and_place(
-            name, x, y, top_z, obj.bbox.size.x, obj.bbox.size.y, yaw)
-        self.metrics.finish(failed)
-        if failed:
-            self.get_logger().error(f'{name}: failed at "{failed}".')
-        else:
-            self.get_logger().info(f'{name}: in its bin.')
-        return failed
-
-    def sort_all(self):
-        """
-        Sort the belt: look once, then pick every object in turn.
-
-        The arm goes straight from one bin to the next object. It waits over
-        the belt, out of the camera's view, only to look: at the start and
-        when a batch is done, to catch objects that were missed or nudged.
-        At most MAX_ROUNDS looks.
-        """
-        # MoveIt may still be connecting to the joint states and the
-        # controller, so the first move can fail. Retry it for up to 10 s.
-        for _ in range(10):
-            if self.move_wait():
-                break
-            time.sleep(1.0)
-        self.metrics.begin()
-
-        for _ in range(MAX_ROUNDS):
-            # Look from the waiting pose, out of the camera's view.
-            if not self.move_wait():
-                self.get_logger().error('Could not reach the waiting pose.')
-                return
-            objects = self.look()
-            if objects is None:
-                self.get_logger().error('No detections. Is perception running?')
-                return
-
-            # Unknown objects (colour and size do not fit one class) are not
-            # picked. When only they are left, log them and stop.
-            known = [o for o in objects
-                     if o.results[0].hypothesis.class_id in BINS]
-            if not known:
-                for obj in objects:
-                    x, y = self.where_now(obj)
-                    self.metrics.start('unknown', x, y)
-                    self.metrics.finish('unknown class')
-                self.get_logger().info(
-                    f'The belt is clear. Left as unknown: {len(objects)}.')
-                return
-
-            # Pick them all from this one look, the nearest one next. The
-            # objects still on the belt are obstacles for each pick.
-            left = list(objects)
-            while known:
-                obj = min(known, key=lambda o: math.dist(
-                    self.where_now(o), self.gripper_xy))
-                known.remove(obj)
-                left.remove(obj)
-                self.scene.avoid(left)
-                if self.sort_one(obj):
-                    return
-        self.get_logger().warning(f'Stopped after {MAX_ROUNDS} looks.')
 
     def catch_and_place(self, track):
         """
@@ -636,8 +518,9 @@ class PickPlace(Node):
         past. Stops when every spawned object is caught or missed, or when
         nothing new has come for IDLE_TIMEOUT.
         """
-        # MoveIt may still be connecting, so retry the first move (as
-        # sort_all), then start the belt.
+        # MoveIt may still be connecting to the joint states and the
+        # controller, so the first move can fail. Retry it for up to 10 s,
+        # then start the belt.
         for _ in range(10):
             if self.move_wait():
                 break
@@ -683,19 +566,16 @@ class PickPlace(Node):
             self.avoid_tracks(coming)
             failed = self.catch_one(track)
             if failed and failed not in EARLY_STEPS:
-                break  # failed while holding it: stop, as on a still belt
+                break  # failed while holding it: stop the run
         self.set_belt(0.0)
 
 
 def main():
-    """Start the node, sort the belt (still or moving), and stop."""
+    """Start the node, sort the moving belt, and stop."""
     rclpy.init()
     node = PickPlace()
     try:
-        if node.moving:
-            node.catch_all()
-        else:
-            node.sort_all()
+        node.catch_all()
         node.metrics.finish_rest()
     except (KeyboardInterrupt, ExternalShutdownException):
         pass

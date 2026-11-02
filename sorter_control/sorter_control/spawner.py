@@ -1,19 +1,17 @@
 """
-Put a set of waste objects on the belt, replacing the last set.
+Put a stream of waste objects on the moving belt, replacing the last one.
 
-Removes the objects from the last run, spawns the new set in Gazebo and
-writes it to a record file: name, class and pose of each object. That
-file is the ground truth for metrics.py.
+Removes the objects from the last run, then plans `count` objects in a
+row, `gap` apart along the belt, each of a random class and at a random
+place across it, from `seed`: the same seed always gives the same stream.
+The whole row is written to a record file first (name, class and pose of
+each object), so pick_place knows how many are coming; that file is the
+ground truth for metrics.py.
 
-Sets:
-    fixed: the four test objects, one per class, always in the same place.
-        Used for the experiment, so every speed gets the same objects.
-    random: one object of each class, in random places and at random
-        angles on the belt, from `seed`. The same seed always gives the
-        same set.
-
-With area upstream (for the moving belt), the set is instead one object
-of each class in a row upstream of the camera, for the belt to carry in.
+The belt is too short for the whole row, so the spawner keeps running:
+the objects that fit are spawned at once, the rest at the belt's upstream
+end, each when the belt has made room for it. It stops when the last one
+is spawned.
 
 The belt is stopped first, in case the last run was stopped while it ran.
 
@@ -24,11 +22,15 @@ Services (through ros_gz_bridge):
 Publishes:
     /model/conveyor/link/base_link/track_cmd_vel (std_msgs/Float64): 0.
 
+Subscribes:
+    /model/conveyor/link/base_link/track_cmd_vel (std_msgs/Float64): the
+        belt's speed, as pick_place sets it.
+
 ROS parameters:
-    set (str): fixed or random.
-    area (str): belt (in the camera's view) or upstream (moving belt).
-    seed (int): random seed for the random set, or the upstream order.
-    record (str): file the spawned set is written to (JSON).
+    seed (int): random seed for the classes and places.
+    count (int): number of objects in the stream.
+    gap (float): distance between objects along the belt (m).
+    record (str): file the stream is written to (JSON).
 """
 
 import json
@@ -39,6 +41,7 @@ import time
 
 import rclpy
 from rclpy.node import Node
+from rclpy.parameter import Parameter
 from ros_gz_interfaces.msg import Entity
 from ros_gz_interfaces.srv import DeleteEntity, SpawnEntity
 from std_msgs.msg import Float64
@@ -59,31 +62,23 @@ OBJECTS = {
               0.15, 0.2, (4.4e-4, 4.4e-4, 1.2e-4), '0.2 0.7 0.3 1'),
 }
 
-# The fixed set: class, x, y (m) and yaw (rad), the old test positions.
-FIXED = [
-    ('plastic', 0.35, -0.30, 0.0),
-    ('paper', 0.45, -0.10, 0.0),
-    ('metal', 0.35, 0.10, 0.0),
-    ('glass', 0.45, 0.30, 0.0),
-]
-
-# Where random objects may go: inside the belt and the camera's view,
-# and this far apart so the open gripper fits between them (m).
+# Where the objects may go across the belt (x, m): inside the belt and
+# the camera's view.
 AREA_X = (0.33, 0.47)
-AREA_Y = (-0.30, 0.30)
-SPACING = 0.13
 
-# Moving belt: one of each class in a row; the belt carries them past the
-# camera to the arm. Far enough apart (m) that the arm is done with one
-# before the next arrives: 0.35 m / 0.02 m/s = 17.5 s per object. The first
-# starts in the camera's view, 0.40 m before the catch line (y = -0.55),
-# so a run does not begin with a long wait.
-UPSTREAM_X = 0.40
-UPSTREAM_Y = (-0.15, 0.20, 0.55, 0.90)
+# The row starts in the camera's view, 0.40 m before the catch line
+# (y = -0.55), so a run does not begin with a long wait. New objects are
+# spawned just inside the belt's upstream end (y = 1.25).
+START_Y = -0.15
+SPAWN_Y = 1.10
+
+# Default gap along the belt (m): at 0.02 m/s, 17.5 s per object, enough
+# for one pick.
+GAP = 0.35
 
 # Paper lies along the belt, so its short side (7 cm) is across it, where
 # the gripper closes. The rest are square or round.
-UPSTREAM_YAW = {'paper': math.pi / 2}
+ALONG_BELT_YAW = {'paper': math.pi / 2}
 
 # The belt's speed (m/s), through ros_gz_bridge.
 BELT_TOPIC = '/model/conveyor/link/base_link/track_cmd_vel'
@@ -111,14 +106,15 @@ SDF = """<?xml version="1.0"?>
 
 
 class Spawner(Node):
-    """Replace the objects on the belt with a fixed or random set."""
+    """Replace the objects on the belt with a new stream."""
 
     def __init__(self):
         """Declare the parameters and connect to Gazebo's services."""
-        super().__init__('spawner')
-        self.declare_parameter('set', 'fixed')
-        self.declare_parameter('area', 'belt')
+        super().__init__('spawner', parameter_overrides=[
+            Parameter('use_sim_time', value=True)])
         self.declare_parameter('seed', 0)
+        self.declare_parameter('count', 10)
+        self.declare_parameter('gap', GAP)
         self.declare_parameter(
             'record', os.path.expanduser('~/.ros/sorter_objects.json'))
 
@@ -128,6 +124,14 @@ class Spawner(Node):
             DeleteEntity, '/world/sorting/remove')
         self.belt = self.create_publisher(Float64, BELT_TOPIC, 10)
 
+        # The belt's speed, as pick_place sets it: how fast the stream moves.
+        self.belt_speed = 0.0
+        self.create_subscription(Float64, BELT_TOPIC, self.on_belt, 10)
+
+    def on_belt(self, msg):
+        """Remember the belt's speed (m/s), without its direction."""
+        self.belt_speed = abs(msg.data)
+
     def call(self, client, request):
         """Call a service and wait for the answer. Return True on success."""
         client.wait_for_service()
@@ -135,40 +139,44 @@ class Spawner(Node):
         rclpy.spin_until_future_complete(self, future)
         return future.result() is not None and future.result().success
 
-    def random_set(self, seed):
+    def plan_row(self, seed, count, gap):
         """
-        Return one object of each class, at random places and angles.
+        Return `count` objects in a row, `gap` apart along the belt.
 
-        Places closer than SPACING to an earlier object are drawn again.
+        Random class and place across the belt, from `seed`. The row starts
+        at START_Y and goes on past the belt's upstream end: those objects
+        are spawned later.
         """
         rng = random.Random(seed)
         objects = []
-        for cls in OBJECTS:
-            for _ in range(1000):
-                x = rng.uniform(*AREA_X)
-                y = rng.uniform(*AREA_Y)
-                if all(math.dist((x, y), (o[1], o[2])) >= SPACING
-                       for o in objects):
-                    yaw = rng.uniform(-math.pi / 2, math.pi / 2)
-                    objects.append((cls, x, y, yaw))
-                    break
+        for i in range(count):
+            cls = rng.choice(list(OBJECTS))
+            x = rng.uniform(*AREA_X)
+            objects.append((cls, x, START_Y + i * gap,
+                            ALONG_BELT_YAW.get(cls, 0.0)))
         return objects
 
-    def upstream_set(self, seed):
+    def stream(self, names, objects):
         """
-        Return one object of each class in a row upstream of the camera.
+        Spawn each object of the row when the belt has room for it.
 
-        Seed 0 keeps the classes in a fixed order; any other seed shuffles
-        them, the same way every time.
+        Adds up how far the belt has moved (sim time × its speed). An
+        object is spawned once its place in the row has moved onto the
+        belt, so the gaps stay the same whatever the speed.
         """
-        classes = list(OBJECTS)
-        if seed:
-            random.Random(seed).shuffle(classes)
-        return [(cls, UPSTREAM_X, y, UPSTREAM_YAW.get(cls, 0.0))
-                for cls, y in zip(classes, UPSTREAM_Y)]
+        travelled, last = 0.0, self.get_clock().now()
+        for name, (cls, x, y, yaw) in zip(names, objects):
+            # The objects move towards -y, so its place is now y - travelled.
+            while y - travelled > SPAWN_Y:
+                rclpy.spin_once(self, timeout_sec=0.05)
+                now = self.get_clock().now()
+                travelled += self.belt_speed * (now - last).nanoseconds / 1e9
+                last = now
+            if not self.spawn(name, cls, x, y - travelled, yaw):
+                self.get_logger().error(f'Could not spawn {name} ({cls}).')
 
     def stop_belt(self):
-        """Stop the belt, so the new set lies still until a run starts it."""
+        """Stop the belt, so the new objects lie still until a run starts it."""
         # A few times: the first message can come before the bridge connects.
         for _ in range(3):
             self.belt.publish(Float64(data=0.0))
@@ -210,43 +218,33 @@ class Spawner(Node):
         return self.call(self.spawn_client, request)
 
     def run(self):
-        """Replace the last set with the new one and record it."""
+        """Replace the last stream: record the new one, then spawn it."""
         self.stop_belt()
-
-        which = self.get_parameter('set').value
         record = self.get_parameter('record').value
-        seed = self.get_parameter('seed').value
-        if self.get_parameter('area').value == 'upstream':
-            which = 'upstream'
-            objects = self.upstream_set(seed)
-        elif which == 'fixed':
-            objects = FIXED
-        else:
-            objects = self.random_set(seed)
+        objects = self.plan_row(self.get_parameter('seed').value,
+                                self.get_parameter('count').value,
+                                self.get_parameter('gap').value)
 
-        # New names after the last set's: Gazebo removes the old objects
+        # New names after the last stream's: Gazebo removes the old objects
         # a moment later, and a name still in use cannot be spawned.
         first = self.remove_last(record)
+        names = [f'obj_{first + i}' for i in range(len(objects))]
 
-        # Spawn and remember each object: the ground truth for metrics.py.
-        spawned = []
-        for i, (cls, x, y, yaw) in enumerate(objects):
-            name = f'obj_{first + i}'
-            if self.spawn(name, cls, x, y, yaw):
-                spawned.append({'name': name, 'class': cls,
-                                'x': x, 'y': y, 'yaw': yaw})
-            else:
-                self.get_logger().error(f'Could not spawn {name} ({cls}).')
-
+        # The whole row first, so pick_place knows how many are coming.
         os.makedirs(os.path.dirname(record), exist_ok=True)
         with open(record, 'w') as f:
-            json.dump(spawned, f, indent=2)
+            json.dump([{'name': name, 'class': cls, 'x': x,
+                        'y': min(y, SPAWN_Y), 'yaw': yaw}
+                       for name, (cls, x, y, yaw) in zip(names, objects)],
+                      f, indent=2)
         self.get_logger().info(
-            f'{which} set: {len(spawned)} objects, written to {record}')
+            f'stream: {len(objects)} objects, written to {record}')
+        self.stream(names, objects)
+        self.get_logger().info('stream: all objects spawned')
 
 
 def main():
-    """Spawn one set and stop."""
+    """Spawn one stream and stop."""
     rclpy.init()
     node = Spawner()
     node.run()

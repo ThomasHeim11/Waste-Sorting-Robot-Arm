@@ -63,30 +63,13 @@ class Scene:
                 scene.apply_collision_object(box(name, size, centre))
             scene.current_state.update()
 
-    def avoid(self, objects):
-        """
-        Make objects on the belt obstacles.
-
-        Replaces the last round's. Each is a box with its measured size,
-        place and angle, so MoveIt plans the arm and the held object
-        around them.
-        """
-        boxes = []
-        for obj in objects:
-            centre, size = obj.bbox.center, obj.bbox.size
-            yaw = 2 * math.atan2(centre.orientation.z, centre.orientation.w)
-            boxes.append((
-                (size.x, size.y, size.z),
-                (centre.position.x, centre.position.y, centre.position.z),
-                yaw))
-        self.set_obstacles(boxes)
-
     def set_obstacles(self, boxes):
         """
         Replace the belt objects with these boxes: (size, centre, yaw) each.
 
-        Used by avoid() for still objects, and by pick_place.py for boxes
-        that also cover where the moving belt takes an object.
+        pick_place.py makes each box cover where the belt takes the object
+        during a pick, so MoveIt plans the arm and the held object around
+        them.
         """
         old, self.belt_objects = self.belt_objects, []
         with self.monitor.read_write() as scene:
