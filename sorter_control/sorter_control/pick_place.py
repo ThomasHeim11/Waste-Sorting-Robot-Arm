@@ -157,11 +157,22 @@ class PickPlace(Node):
             if ok and msg.velocity and max(map(abs, msg.velocity)) < 0.01:
                 return
 
-    def execute(self, params):
-        """Plan to the set goal and run it. Return True on success."""
+    def execute(self, params, tries=3):
+        """
+        Plan to the set goal and run it. Return True on success.
+
+        OMPL is random and now and then returns a path that MoveIt's final
+        check rejects (for example the held object grazing another object
+        on the belt), so a failed plan is tried again, up to `tries` times.
+        The move is done when the arm controller reports the arm still and
+        at the goal (controllers.yaml).
+        """
         self.wait_until_still()
-        plan = self.arm.plan(single_plan_parameters=params)
-        if not plan:
+        for _ in range(tries):
+            plan = self.arm.plan(single_plan_parameters=params)
+            if plan:
+                break
+        else:
             self.get_logger().error('Planning found no path.')
             return False
         if not self.moveit.execute(plan.trajectory, controllers=[]):
@@ -227,13 +238,21 @@ class PickPlace(Node):
         return yaw + period * round((self.gripper_yaw - yaw) / period)
 
     def grip(self, width):
-        """Wait until the arm is still, then set the gripper's width."""
-        self.wait_until_still()
+        """
+        Set the gripper's width.
+
+        Called right after a move is done: the arm controller only reports
+        done when the arm is still and at the goal (controllers.yaml).
+        """
         return self.gripper.set_gripper_width(width)
 
     def grasp_point(self):
-        """Return where the grasp point really is now, from the joints."""
-        self.wait_until_still()
+        """
+        Return where the grasp point really is now, from the joints.
+
+        Read right after a move is done, so it is the pose the arm really
+        reached when the controller reported it had arrived.
+        """
         with self.moveit.get_planning_scene_monitor().read_only() as scene:
             return scene.current_state.get_pose('grasp_point')
 

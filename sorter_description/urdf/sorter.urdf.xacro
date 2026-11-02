@@ -8,6 +8,11 @@ parts together: the torso, and a UR5e arm standing on it.-->
   <xacro:arg name="controllers_file"
              default="$(find sorter_bringup)/config/controllers.yaml"/>
 
+  <!--When a move counts as done: with or without the in-position check.
+  Loaded after the controllers file.-->
+  <xacro:arg name="in_position_file"
+             default="$(find sorter_bringup)/config/in_position_true.yaml"/>
+
   <!--Kp of Gazebo's position control: joint speed = kp × error ×
   update_rate. Gazebo's default is 0.1.-->
   <xacro:arg name="kp" default="0.1"/>
@@ -53,6 +58,7 @@ parts together: the torso, and a UR5e arm standing on it.-->
   names match.-->
   <xacro:sorter_ros2_control tf_prefix=""
                              controllers_file="$(arg controllers_file)"
+                             in_position_file="$(arg in_position_file)"
                              kp="$(arg kp)"/>
 
 </robot>
