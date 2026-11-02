@@ -11,22 +11,15 @@
 - Glass --> grønn 
 
 #### Resultater
+Eksperiment: armens hastighet 20/40/70/100 % × 5 oppsett (seed 1–5), stille bånd, samme Kp.
 
-**Hovedeksperiment: armens hastighet vs presisjon** (valgt etter samtale med lærer: start enkelt)
+4 målinger (én rad per objekt i CSV):
+- **Riktig bøtte (%)**: virker sorteringen? Ser etter: holder den 100 % ved høy fart?
+- **Grepsfeil (mm)**: griper vs objektets senter. Ser etter: øker den med farten?
+- **Posefeil (mm)**: goal pose vs act pose, ved grep og ved slipp (TA: "ideelt =="). Ser etter: ~0 mm når armen står stille, uansett fart?
+- **Tid per objekt (s)**: hvor mye raskere blir det? Ser etter: hvor stopper gevinsten?
 
-| | |
-|---|---|
-| Spørsmål | Hvordan påvirker armens hastighet presisjonen ved plukking og slipp, og andelen objekter i riktig bøtte? |
-| Oppsett | Én arm. Bånd som stopper når roboten sorterer. Ett område der kameraet ser, og et annet der armen plukker. |
-| Varierer | Armens hastighet (MoveIt-skalering), 4 nivåer, f.eks. 20 %, 40 %, 70 %, 100 % |
-| Fast | Kontrollerens Kp (`position_proportional_gain`) tunes én gang og holdes fast |
-| Målinger | **Gripepresisjon:** mm mellom griperen og objektets senter ved grep (goal pose vs act pose)<br>**Slippnøyaktighet:** mm mellom bøttas senter og der objektet lander<br>**Riktig bøtte:** % av objektene som havner i riktig bøtte<br>**Syklustid:** sekunder per objekt, fra roboten starter mot objektet til den er klar for neste |
-| Kjøringer | 4 hastigheter × 10 kjøringer, samme objekter hver gang (fast seed) |
-| Resultat | Graf av målingene mot hastighet: hvor begynner presisjonen å falle? |
-
-**Valgfritt senere (bare hvis tid)**
-- **A: Legge vs kaste:** sammenligne med Raptopoulos 2020 (kaste vs legge, Delta-robot) og Zeng 2019 (TossingBot)
-- **E: To armer deler arbeidet:** nærmeste arm / først ledig / egen fordeler
+Hovedspørsmål: hvor begynner presisjonen å falle når farten øker, og hva koster den i tid?
 
 
 ### Repport

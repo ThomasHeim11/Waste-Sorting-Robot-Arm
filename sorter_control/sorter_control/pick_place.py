@@ -292,7 +292,8 @@ class PickPlace(Node):
              lambda: self.move_to(x, y, top_z + ABOVE, yaw, self.free)),
             ('open', lambda: self.grip(min(width + OPEN_MARGIN, MAX_WIDTH))),
             ('down', lambda: self.move_to(x, y, grasp_z, yaw, self.line)),
-            ('measure', lambda: self.metrics.grasp(self.grasp_point())),
+            ('measure',
+             lambda: self.metrics.grasp(self.grasp_point(), (x, y, grasp_z))),
             ('close', lambda: self.grip(width - SQUEEZE)),
             ('attach', lambda: self.scene.attach(held_size, held_centre, yaw)),
             ('lift', lambda: self.move_to(x, y, top_z + ABOVE, yaw, self.line)),
@@ -301,6 +302,9 @@ class PickPlace(Node):
                  bin_x, bin_y, release_z + ABOVE, bin_yaw, self.free)),
             ('lower',
              lambda: self.move_to(bin_x, bin_y, release_z, bin_yaw, self.line)),
+            ('measure at the bin',
+             lambda: self.metrics.drop(
+                 self.grasp_point(), (bin_x, bin_y, release_z))),
             ('open in the bin', lambda: self.grip(MAX_WIDTH)),
             ('detach', self.scene.detach),
             ('up from the bin',
@@ -328,7 +332,7 @@ class PickPlace(Node):
             2 * math.atan2(centre.orientation.z, centre.orientation.w),
             obj.bbox.size.x, obj.bbox.size.y)
 
-        self.metrics.start(name, x, y)
+        self.metrics.start(x, y)
         failed = self.pick_and_place(
             name, x, y, top_z, obj.bbox.size.x, obj.bbox.size.y, yaw)
         self.metrics.finish(failed)
@@ -372,7 +376,7 @@ class PickPlace(Node):
             if not known:
                 for obj in objects:
                     x, y = self.where_now(obj)
-                    self.metrics.start('unknown', x, y)
+                    self.metrics.start(x, y)
                     self.metrics.finish('unknown class')
                 self.get_logger().info(
                     f'The belt is clear. Left as unknown: {len(objects)}.')
