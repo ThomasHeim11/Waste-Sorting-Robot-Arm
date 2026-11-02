@@ -2,7 +2,7 @@
 Catch each waste object off the moving belt and place it in its bin.
 
 The camera sees each object at the start of the belt (the see zone).
-A list of tracks remembers where and when each was seen.
+The tracker node remembers where and when each was seen (/tracks).
 From that, where it is now is predicted.
 The arm waits over the start of the pick zone, out of the camera's view.
 It catches each object at the catch line under the waiting pose.
@@ -11,11 +11,12 @@ OMPL plans the big moves; Pilz LIN moves straight down and up.
 MoveIt's planning scene (scene.py) holds what the arm must not hit.
 
 Subscribes:
-    /perception/detections (vision_msgs/Detection3DArray): the objects.
+    /tracks (vision_msgs/Detection3DArray): the tracker's memory, one per object.
 
 Publishes:
     /model/conveyor/link/base_link/track_cmd_vel (std_msgs/Float64):
         the belt's speed.
+    /tracks/done (std_msgs/String): the id of an object caught or missed.
 
 ROS parameters:
     speed (float): MoveIt velocity and acceleration scaling, 0-1.
@@ -47,7 +48,7 @@ from sensor_msgs.msg import JointState
 from sorter_control.gripper import Gripper, MAX_WIDTH
 from sorter_control.metrics import Metrics
 from sorter_control.scene import Scene
-from std_msgs.msg import Float64
+from std_msgs.msg import Float64, String
 from vision_msgs.msg import Detection3DArray
 
 # Bin centre (x, y) per class, world frame (sorting.world).
@@ -88,7 +89,6 @@ BELT_TOPIC = '/model/conveyor/link/base_link/track_cmd_vel'
 BELT_DIR = -1.0      # the objects move this way along y
 CATCH_Y = WAIT[1]    # the catch line (m)
 CLOSE_TIME = 1.0     # gripper.py's time to open or close (s)
-TRACK_GATE = 0.04    # a detection this close to a prediction is that object (m)
 SWEEP = 10.0         # other objects are obstacles where they go in this time (s)
 IDLE_TIMEOUT = 60.0  # stop if nothing new has come for this long (s)
 
@@ -152,10 +152,14 @@ class PickPlace(Node):
         # The wrist's last angle, for turning it as little as possible.
         self.gripper_yaw = 0.0
 
-        # The belt: its speed, and the objects seen on it so far.
+        # The belt and its speed.
         self.belt_speed = self.get_parameter('belt_speed').value
         self.belt = self.create_publisher(Float64, BELT_TOPIC, 10)
+
+        # The tracker's memory, and the ids already caught or missed.
         self.tracks = []
+        self.done = set()
+        self.done_pub = self.create_publisher(String, '/tracks/done', 10)
 
         # One CSV row per object: what happened and how well.
         self.metrics = Metrics(
@@ -351,21 +355,40 @@ class PickPlace(Node):
             self.belt.publish(Float64(data=BELT_DIR * speed))
             time.sleep(0.2)
 
-    def look(self):
+    def read_tracks(self):
         """
-        Return the objects, from an image taken after now.
+        Fill self.tracks from the tracker's memory (/tracks).
 
-        Older images may show the arm. None if nothing comes in 10 s.
+        Takes a message from after now, so it holds the latest images.
+        Objects already caught or missed are left out.
+        False if the tracker sends nothing in 10 s.
         """
         now = self.sim_now()
         while rclpy.ok():
             ok, msg = wait_for_message(
-                Detection3DArray, self, '/perception/detections', time_to_wait=10.0)
+                Detection3DArray, self, '/tracks', time_to_wait=10.0)
             if not ok:
-                return None
+                return False
             if Time.from_msg(msg.header.stamp) > now:
-                return msg.detections
-        return None
+                break
+        self.tracks = []
+        for det in msg.detections:
+            if det.id in self.done:
+                continue
+            centre, size = det.bbox.center, det.bbox.size
+            self.tracks.append({
+                'id': det.id, 'class': det.results[0].hypothesis.class_id,
+                'x': centre.position.x, 'y': centre.position.y,
+                't': Time.from_msg(det.header.stamp).nanoseconds / 1e9,
+                'top_z': centre.position.z + size.z / 2,
+                'length': size.x, 'width': size.y,
+                'yaw': 2 * math.atan2(centre.orientation.z, centre.orientation.w)})
+        return True
+
+    def mark_done(self, track):
+        """Mark an object caught or missed, here and in the tracker."""
+        self.done.add(track['id'])
+        self.done_pub.publish(String(data=track['id']))
 
     def bin_steps(self, name, x, y, yaw, hang):
         """Return the steps from the lifted object to back up from its bin."""
@@ -405,37 +428,6 @@ class PickPlace(Node):
     def arrival(self, track):
         """Return the sim time (s) the object's centre reaches the catch line."""
         return track['t'] + (CATCH_Y - track['y']) / (BELT_DIR * self.belt_speed)
-
-    def update_tracks(self, detections):
-        """
-        Match new detections to the objects already being tracked.
-
-        A detection close to where a tracked object of the same class
-        should be by now is that object: its seen place and time are
-        updated. Any other known detection is a new object. Unknown ones
-        (the arm, or objects in the bins) are left out.
-        """
-        for det in detections:
-            name = det.results[0].hypothesis.class_id
-            if name not in BINS:
-                continue
-            centre, size = det.bbox.center, det.bbox.size
-            seen = Time.from_msg(det.header.stamp).nanoseconds / 1e9
-            new = {
-                'class': name, 'x': centre.position.x,
-                'y': centre.position.y, 't': seen,
-                'top_z': centre.position.z + size.z / 2,
-                'length': size.x, 'width': size.y,
-                'yaw': 2 * math.atan2(centre.orientation.z, centre.orientation.w),
-                'done': False}
-            same = [track for track in self.tracks
-                    if not track['done'] and track['class'] == name
-                    and math.dist(self.predict(track, seen),
-                                  (new['x'], new['y'])) < TRACK_GATE]
-            if same:
-                same[0].update(new)
-            else:
-                self.tracks.append(new)
 
     def across(self, track):
         """Return the object's width across the belt (along x), for the grip."""
@@ -510,11 +502,12 @@ class PickPlace(Node):
         """
         Sort a moving belt: catch each object at the catch line.
 
-        The belt runs all the time. From the waiting pose the arm looks,
-        updates the tracks, and catches the object that reaches the line
-        first. One that comes too soon to reach in time is missed and rides
-        past. Stops when every spawned object is caught or missed, or when
-        nothing new has come for IDLE_TIMEOUT.
+        The belt runs all the time.
+        From the waiting pose the arm reads the tracker's memory.
+        It catches the object that reaches the line first.
+        One that comes too soon to reach in time is missed and rides past.
+        Stops when every spawned object is caught or missed.
+        Also stops when nothing new has come for IDLE_TIMEOUT.
         """
         # MoveIt may still be connecting to the joint states and the
         # controller, so the first move can fail. Retry it for up to 10 s,
@@ -527,41 +520,40 @@ class PickPlace(Node):
         self.set_belt(self.belt_speed)
 
         last_new = self.sim_seconds()
+        seen = set()
         total = len(self.metrics.truth)
-        while rclpy.ok() and sum(t['done'] for t in self.tracks) < total:
+        while rclpy.ok() and len(self.done) < total:
             if not self.move_wait():
                 self.get_logger().error('Could not reach the waiting pose.')
                 break
-            objects = self.look()
-            if objects is None:
-                self.get_logger().error('No detections. Is perception running?')
+            if not self.read_tracks():
+                self.get_logger().error('No tracks. Is the tracker running?')
                 break
-            count = len(self.tracks)
-            self.update_tracks(objects)
             now = self.sim_seconds()
-            if len(self.tracks) > count:
+            ids = {t['id'] for t in self.tracks}
+            if ids - seen:
                 last_new = now
+            seen |= ids
 
             # Too close to reach in time: missed, it rides past.
-            for track in self.tracks:
-                if not track['done'] and self.arrival(track) < now + MIN_LEAD:
-                    track['done'] = True
+            for track in list(self.tracks):
+                if self.arrival(track) < now + MIN_LEAD:
+                    self.mark_done(track)
+                    self.tracks.remove(track)
                     self.metrics.start(track['class'], *self.predict(track, now))
                     self.metrics.finish('missed')
                     self.get_logger().warning(f"{track['class']}: missed.")
 
-            coming = [t for t in self.tracks if not t['done']]
-            if not coming:
+            if not self.tracks:
                 if now - last_new > IDLE_TIMEOUT:
                     self.get_logger().warning('Nothing new on the belt.')
                     break
                 continue
 
             # The first to reach the line; the others are obstacles.
-            track = min(coming, key=self.arrival)
-            track['done'] = True
-            coming.remove(track)
-            self.avoid_tracks(coming)
+            track = min(self.tracks, key=self.arrival)
+            self.mark_done(track)
+            self.avoid_tracks([t for t in self.tracks if t is not track])
             failed = self.catch_one(track)
             if failed and failed not in EARLY_STEPS:
                 break  # failed while holding it: stop the run

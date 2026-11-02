@@ -1,0 +1,150 @@
+"""
+Remember the objects on the belt: the memory, as its own node.
+
+The camera sees objects only in the see zone; the arm picks them later.
+This node keeps one track per object: its last detection and an id.
+Where it is now follows from the belt's speed: y = y0 + v·t.
+
+Subscribes:
+    /perception/detections (vision_msgs/Detection3DArray): the objects in each image.
+    /model/conveyor/link/base_link/track_cmd_vel (std_msgs/Float64): the belt's speed.
+    /tracks/done (std_msgs/String): the id of an object pick_place caught or missed.
+        Its track is hidden, and forgotten once it is past the belt's end.
+
+Publishes:
+    /tracks (vision_msgs/Detection3DArray): one detection per tracked object.
+        id: the track's number. header.stamp: when it was last seen.
+        bbox: where it was last seen, and its size.
+"""
+
+import math
+
+import rclpy
+from rclpy.node import Node
+from rclpy.parameter import Parameter
+from rclpy.time import Time
+from sorter_control.perception import CLASSES
+from std_msgs.msg import Float64, String
+from vision_msgs.msg import Detection3DArray
+
+# A detection this close to a track's prediction is that object (m).
+TRACK_GATE = 0.04
+
+# Detections closer to the image's downstream edge may be cut off (m).
+# Glass's top leaves the view at y +0.37; plus half its size: +0.42.
+EDGE_Y = 0.42
+
+# Tracks predicted past the belt's downstream end are forgotten (m).
+BELT_END_Y = -1.25
+
+# The belt's speed, as pick_place sets it (through ros_gz_bridge).
+BELT_TOPIC = '/model/conveyor/link/base_link/track_cmd_vel'
+
+
+def seconds(stamp):
+    """Return a message time stamp in seconds."""
+    return Time.from_msg(stamp).nanoseconds / 1e9
+
+
+class Tracker(Node):
+    """Keep one track per object on the belt and publish them."""
+
+    def __init__(self):
+        """Subscribe to the detections and the belt's speed."""
+        super().__init__('tracker', parameter_overrides=[
+            Parameter('use_sim_time', value=True)])
+
+        # The belt's velocity along y (m/s), with its sign.
+        self.belt_velocity = 0.0
+
+        # The memory: track id -> the last detection of that object.
+        self.tracks = {}
+        self.next_id = 0
+
+        # Ids pick_place has caught or missed: still matched, not published.
+        self.done = set()
+
+        self.create_subscription(Float64, BELT_TOPIC, self.on_belt, 10)
+        self.create_subscription(
+            Detection3DArray, '/perception/detections', self.on_detections, 10)
+        self.create_subscription(String, '/tracks/done', self.on_done, 10)
+        self.publisher = self.create_publisher(Detection3DArray, '/tracks', 10)
+
+    def on_belt(self, msg):
+        """Remember the belt's velocity along y (m/s)."""
+        self.belt_velocity = msg.data
+
+    def on_done(self, msg):
+        """
+        Mark an object pick_place has caught or missed.
+
+        Its track is kept, so new images of it still match it.
+        Otherwise an object still in view would get a new id.
+        It is no longer published, and forgotten past the belt's end.
+        """
+        self.done.add(int(msg.data))
+
+    def predict(self, track, t):
+        """Return where a tracked object is at sim time t (s): (x, y)."""
+        centre = track.bbox.center.position
+        return (centre.x,
+                centre.y + self.belt_velocity * (t - seconds(track.header.stamp)))
+
+    def match(self, det):
+        """
+        Return the id of the track this detection belongs to.
+
+        The closest track of the same class within TRACK_GATE.
+        A new id if there is none: a new object.
+        """
+        name = det.results[0].hypothesis.class_id
+        here = (det.bbox.center.position.x, det.bbox.center.position.y)
+        seen = seconds(det.header.stamp)
+        near = [(math.dist(here, self.predict(track, seen)), track_id)
+                for track_id, track in self.tracks.items()
+                if track.results[0].hypothesis.class_id == name]
+        near = [n for n in near if n[0] < TRACK_GATE]
+        if near:
+            return min(near)[1]
+        self.next_id += 1
+        return self.next_id - 1
+
+    def on_detections(self, msg):
+        """Update the memory with one image's detections, then publish it."""
+        for det in msg.detections:
+            # Unknown objects (colour and size fit no class) are left out.
+            if det.results[0].hypothesis.class_id not in CLASSES:
+                continue
+            # Cut off at the image edge: a shifted centre. Keep the last whole view.
+            if det.bbox.center.position.y < EDGE_Y:
+                continue
+            track_id = self.match(det)
+            det.id = str(track_id)
+            self.tracks[track_id] = det
+
+        # Forget objects that have left the belt.
+        now = seconds(msg.header.stamp)
+        self.tracks = {i: t for i, t in self.tracks.items()
+                       if self.predict(t, now)[1] > BELT_END_Y}
+        self.done &= self.tracks.keys()
+
+        out = Detection3DArray()
+        out.header = msg.header
+        out.detections = [t for i, t in self.tracks.items() if i not in self.done]
+        self.publisher.publish(out)
+
+
+def main():
+    """Run the tracker until stopped."""
+    rclpy.init()
+    node = Tracker()
+    try:
+        rclpy.spin(node)
+    except KeyboardInterrupt:
+        pass
+    node.destroy_node()
+    rclpy.try_shutdown()
+
+
+if __name__ == '__main__':
+    main()
