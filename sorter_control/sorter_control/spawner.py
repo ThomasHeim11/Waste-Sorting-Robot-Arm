@@ -66,10 +66,10 @@ OBJECTS = {
 # the camera's view.
 AREA_X = (0.33, 0.47)
 
-# The row starts in the camera's view, 0.40 m before the catch line
-# (y = -0.55), so a run does not begin with a long wait. New objects are
-# spawned just inside the belt's upstream end (y = 1.25).
-START_Y = -0.15
+# The row starts in the see zone, 0.55 m before the catch line (y = +0.20).
+# Even at 0.1 m/s the arm then has 5.5 s, more than MIN_LEAD (5 s).
+# New objects are spawned just inside the belt's upstream end (y = 1.25).
+START_Y = 0.75
 SPAWN_Y = 1.10
 
 # Default gap along the belt (m): at 0.02 m/s, 17.5 s per object, enough

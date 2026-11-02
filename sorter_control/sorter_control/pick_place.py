@@ -1,15 +1,14 @@
 """
 Catch each waste object off the moving belt and place it in its bin.
 
-The belt runs all the time. The camera sees each object as it passes (the
-see area), and the objects are remembered in a list of tracks: where and
-when each was seen, so where it is now can be predicted. The arm waits
-over the belt, out of the camera's view, and catches each object at the
-catch line under the waiting pose (the pick area): it goes down timed so
-the fingers, open across the belt, are down just before the object
-arrives. OMPL plans the big moves around the belt and bins; Pilz LIN moves
-straight down and up. What the arm must not hit is kept in MoveIt's
-planning scene (scene.py).
+The camera sees each object at the start of the belt (the see zone).
+A list of tracks remembers where and when each was seen.
+From that, where it is now is predicted.
+The arm waits over the start of the pick zone, out of the camera's view.
+It catches each object at the catch line under the waiting pose.
+It goes down timed, so the open fingers are down just before the object arrives.
+OMPL plans the big moves; Pilz LIN moves straight down and up.
+MoveIt's planning scene (scene.py) holds what the arm must not hit.
 
 Subscribes:
     /perception/detections (vision_msgs/Detection3DArray): the objects.
@@ -78,14 +77,13 @@ HELD_CLEARANCE = 0.01     # held object's box starts this far above belt
 # A top this close to square (m) has the same width every 90 degrees.
 SQUARE_TOLERANCE = 0.01
 
-# Where the grasp point waits between catches (m, world frame): over the
-# belt, out of the camera's view. Checked: no part of the arm shows in the
-# camera's belt band, and the pose is collision-free.
-WAIT = (0.40, -0.55, 0.65)
+# Where the grasp point waits between catches (m, world frame).
+# Over pick_start: 8 cm past the camera's view, which starts at +0.28.
+# The gripper and a held object stay out of the image.
+WAIT = (0.40, 0.20, 0.65)
 
-# Moving belt. The belt carries the objects towards -y: past the camera
-# (the see area), then to the catch line under the waiting pose (the pick
-# area), just outside the camera's view.
+# Moving belt. Objects move towards -y: through the see zone, then the pick zone.
+# The arm catches them at the catch line under the waiting pose.
 BELT_TOPIC = '/model/conveyor/link/base_link/track_cmd_vel'
 BELT_DIR = -1.0      # the objects move this way along y
 CATCH_Y = WAIT[1]    # the catch line (m)
@@ -236,7 +234,7 @@ class PickPlace(Node):
         return True
 
     def move_wait(self):
-        """Move to the waiting pose over the belt, out of the camera's view."""
+        """Move to the waiting pose over the start of the pick zone."""
         return self.move_to(*WAIT, 0.0, self.free)
 
     def move_to(self, x, y, z, yaw, params, finish_at=None):
