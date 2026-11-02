@@ -28,6 +28,8 @@ joint_trajectory_controller:
       - wrist_3_joint
     command_interfaces: [position]           # we send angles
     state_interfaces: [position, velocity]   # we read angles and speeds
+    # When a move counts as done: in_position_true.yaml or
+    # in_position_false.yaml, chosen with in_position:= in sim.launch.xml.
 
 gripper_controller:
   ros__parameters:

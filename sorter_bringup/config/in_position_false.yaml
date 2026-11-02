@@ -1,0 +1,18 @@
+# Without in-position check (in_position:=false). Loaded after
+# controllers.yaml.
+#
+# A move is done as soon as its plan's time is up, even if the arm still
+# lags behind; the gripper then acts and the pose is measured right away.
+# For comparing with in_position_true.yaml. 0 turns each check off; the
+# speed check is on (0.01) by default, so it is turned off too.
+joint_trajectory_controller:
+  ros__parameters:
+    constraints:
+      stopped_velocity_tolerance: 0.0      # do not wait for the arm to stop
+      goal_time: 0.0
+      shoulder_pan_joint: {goal: 0.0}      # do not check the position
+      shoulder_lift_joint: {goal: 0.0}
+      elbow_joint: {goal: 0.0}
+      wrist_1_joint: {goal: 0.0}
+      wrist_2_joint: {goal: 0.0}
+      wrist_3_joint: {goal: 0.0}

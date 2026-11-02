@@ -9,11 +9,12 @@ MoveIt's robot state.
 On a moving belt the objects move during a pick, so the truth is read
 from Gazebo's pose topic instead (fast), at the moment it is needed:
 detect_error_mm is then the predicted vs the true position, goal_x/y the
-catch point, and grip_error_mm how far off centre the object sits in the
-closed gripper.
+catch point, and grip_error_mm the gripper vs where the object really is
+when the fingers close on it, right before the grip.
 
 Columns:
     run, speed: the run's label and MoveIt speed scaling.
+    belt_speed: the belt's speed (m/s); 0 on a still belt.
     object, true_class, predicted_class: the object and its two classes.
     start_x, start_y: where the object really was before the pick (m).
     detect_error_mm: perception's position vs the true position.
@@ -48,7 +49,7 @@ BIN_HALF = 0.12
 POSE_TOPIC = '/world/sorting/pose/info'
 
 COLUMNS = [
-    'run', 'speed', 'object', 'true_class', 'predicted_class',
+    'run', 'speed', 'belt_speed', 'object', 'true_class', 'predicted_class',
     'start_x', 'start_y', 'detect_error_mm',
     'goal_x', 'goal_y', 'actual_x', 'actual_y',
     'tracking_error_mm', 'grip_error_mm',
@@ -58,32 +59,39 @@ COLUMNS = [
 ]
 
 
-def gazebo_pose(name):
+def gazebo_pose(name, tries=5):
     """
     Return a model's true pose in Gazebo: (x, y, z, roll, pitch, yaw).
 
     Asks Gazebo with the gz command line tool. That takes almost a
     second, so it is only called outside the timed part of a pick.
-    Returns None if there is no model with that name.
+    Gazebo sometimes answers that the model does not exist when it is
+    busy, so it asks again, up to `tries` times. Returns None if there
+    is still no model with that name.
     """
-    out = subprocess.run(['gz', 'model', '-m', name, '-p'],
-                         capture_output=True, text=True, timeout=10).stdout
-    triples = re.findall(r'\[([-0-9.e]+) ([-0-9.e]+) ([-0-9.e]+)\]', out)
-    if len(triples) < 2:
-        return None
-    return tuple(float(v) for v in triples[0] + triples[1])
+    for _ in range(tries):
+        out = subprocess.run(['gz', 'model', '-m', name, '-p'],
+                             capture_output=True, text=True, timeout=10).stdout
+        triples = re.findall(r'\[([-0-9.e]+) ([-0-9.e]+) ([-0-9.e]+)\]', out)
+        if len(triples) >= 2:
+            return tuple(float(v) for v in triples[0] + triples[1])
+    return None
 
 
 def gazebo_positions():
     """
-    Return every model's true position in Gazebo: {name: (x, y, z)}.
+    Return every model's true position in Gazebo and the sim time of it.
 
-    One read of Gazebo's pose topic with the gz tool (about 0.2 s), fast
-    enough while the belt moves. The ROS bridge of this topic drops the
-    model names, so it cannot be used instead.
+    ({name: (x, y, z)}, seconds). One read of Gazebo's pose topic with the
+    gz tool (about 0.2 s), fast enough while the belt moves. The ROS bridge
+    of this topic drops the model names, so it cannot be used instead.
     """
     out = subprocess.run(['gz', 'topic', '-e', '-t', POSE_TOPIC, '-n', '1'],
                          capture_output=True, text=True, timeout=10).stdout
+    # The message's stamp: when Gazebo had the objects there.
+    stamp = re.search(r'stamp \{([^}]*)\}', out)
+    parts = dict(re.findall(r'(sec|nsec): (\d+)', stamp.group(1))) if stamp else {}
+    seconds = int(parts.get('sec', 0)) + int(parts.get('nsec', 0)) / 1e9
     positions = {}
     for block in out.split('pose {')[1:]:
         name = re.search(r'name: "([^"]+)"', block)
@@ -93,7 +101,7 @@ def gazebo_positions():
             xyz = dict(re.findall(r'([xyz]): ([-0-9.e]+)', place.group(1)))
             positions[name.group(1)] = tuple(
                 float(xyz.get(k, 0.0)) for k in 'xyz')
-    return positions
+    return positions, seconds
 
 
 def mm(a, b):
@@ -105,10 +113,17 @@ class Metrics:
     """Collect one CSV row per pick and append it to the results file."""
 
     def __init__(self, node, results, record, run, speed, bins, belt_z,
-                 bin_top, moving=False):
-        """Load the spawned objects and remember the run's settings."""
+                 bin_top, moving=False, belt_velocity=0.0):
+        """
+        Load the spawned objects and remember the run's settings.
+
+        belt_velocity is the belt's speed along y with its sign (m/s): how
+        the objects on it move.
+        """
         self.node = node
         self.moving = moving
+        self.belt_velocity = belt_velocity
+        self.contact_xy = None
         self.results = os.path.expanduser(results)
         self.run = run
         self.speed = speed
@@ -134,7 +149,25 @@ class Metrics:
         the belt moves. Empty if Gazebo does not answer.
         """
         names = {o['name'] for o in self.truth}
-        return {n: p for n, p in gazebo_positions().items() if n in names}
+        positions, _ = gazebo_positions()
+        return {n: p for n, p in positions.items() if n in names}
+
+    def expect(self, contact_time):
+        """
+        Note where the object really is when the fingers will meet it.
+
+        Called before the gripper goes down, while the object still rides
+        the belt: its true position from Gazebo, moved on by the belt to
+        contact_time (sim time, s). Reading Gazebo here, not at the grip,
+        keeps the read (about 0.2 s) from delaying the grip itself.
+        """
+        positions, stamp = gazebo_positions()
+        here = positions.get(self.row['object'])
+        self.contact_xy = None
+        if here:
+            travel = self.belt_velocity * (contact_time - stamp)
+            self.contact_xy = (here[0], here[1] + travel)
+        return True
 
     def goal(self, x, y):
         """Set where the gripper is sent to grasp, if not where it was seen."""
@@ -168,7 +201,8 @@ class Metrics:
 
         self.row = dict.fromkeys(COLUMNS, '')
         self.row.update(
-            run=self.run, speed=self.speed, object=obj['name'],
+            run=self.run, speed=self.speed,
+            belt_speed=abs(self.belt_velocity), object=obj['name'],
             true_class=obj['class'], predicted_class=predicted,
             start_x=round(start[0], 4), start_y=round(start[1], 4),
             detect_error_mm=mm((x, y), start),
@@ -176,14 +210,16 @@ class Metrics:
         self.start_time = self.node.sim_now()
 
     def grasp(self, actual):
-        """Record where the gripper really is when it grasps, from its Pose."""
+        """
+        Record where the gripper really is when it grasps, from its Pose.
+
+        Called right before the fingers close. On a moving belt the object
+        is compared where it is when the fingers meet it (see expect()).
+        """
         goal = (self.row['goal_x'], self.row['goal_y'])
         start = (self.row['start_x'], self.row['start_y'])
-        if self.moving:
-            # The object has moved since the start: compare with where it is.
-            now = self.true_positions().get(self.row['object'])
-            if now:
-                start = now[:2]
+        if self.moving and self.contact_xy:
+            start = self.contact_xy
         here = (actual.position.x, actual.position.y)
         self.row.update(
             actual_x=round(here[0], 4), actual_y=round(here[1], 4),
@@ -242,7 +278,8 @@ class Metrics:
                 continue
             self.row = dict.fromkeys(COLUMNS, '')
             self.row.update(
-                run=self.run, speed=self.speed, object=obj['name'],
+                run=self.run, speed=self.speed,
+                belt_speed=abs(self.belt_velocity), object=obj['name'],
                 true_class=obj['class'],
                 start_x=round(obj['x'], 4), start_y=round(obj['y'], 4))
             self.start_time = None

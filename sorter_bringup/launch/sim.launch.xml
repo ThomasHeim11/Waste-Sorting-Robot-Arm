@@ -10,6 +10,8 @@ cell, the robot spawned into it, its controllers, and RViz.-->
     description="Start RViz alongside Gazebo"/>
 <arg name="kp" default="0.1"
     description="Kp of Gazebo's joint position control (joint speed = kp × error × update_rate)"/>
+<arg name="in_position" default="true"
+    description="true: a move is done when the arm is still and at the goal; false: when the plan's time is up"/>
 
 <!--Paths resolved from the installed packages. The robot lives in
 sorter_description, everything else in sorter_bringup.-->
@@ -18,6 +20,8 @@ sorter_description, everything else in sorter_bringup.-->
 <let name="xacro_path" value="$(var description_share)/urdf/sorter.urdf.xacro"/>
 <let name="world_path" value="$(var bringup_share)/worlds/sorting.world"/>
 <let name="controllers_path" value="$(var bringup_share)/config/controllers.yaml"/>
+<let name="in_position_path"
+     value="$(var bringup_share)/config/in_position_$(var in_position).yaml"/>
 
 <!--gz_server computes the physics and renders the camera (ogre, on the
 GPU; see sorting.world). gz_client draws the window with ogre2 on the CPU
@@ -35,7 +39,7 @@ The controllers file is passed in here, so the robot description does not
 depend on the bringup package.-->
 <node pkg="robot_state_publisher" exec="robot_state_publisher">
     <param name="robot_description"
-        value="$(command 'xacro $(var xacro_path) controllers_file:=$(var controllers_path) kp:=$(var kp)')"
+        value="$(command 'xacro $(var xacro_path) controllers_file:=$(var controllers_path) in_position_file:=$(var in_position_path) kp:=$(var kp)')"
         type="str"/>
     <param name="use_sim_time" value="true"/>
 </node>
