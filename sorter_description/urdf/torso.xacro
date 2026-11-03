@@ -43,8 +43,9 @@ fixed to the world so the arm can't tip it over.-->
   <joint name="torso_joint" type="fixed">
     <parent link="world"/>
     <child link="torso_link"/>
-    <!--The torso stands at the world origin.-->
-    <origin xyz="0 0 0" rpy="0 0 0"/>
+    <!--The torso stands 0.7 m downstream along the belt (-y). Then no arm
+    pose reaches the camera's view of the see zone (measured: 0.64 m needed).-->
+    <origin xyz="0 -0.7 0" rpy="0 0 0"/>
   </joint>
 
 </robot>

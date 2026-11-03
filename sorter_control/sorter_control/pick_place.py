@@ -45,7 +45,7 @@ from rclpy.time import Time
 from rclpy.wait_for_message import wait_for_message
 from rosgraph_msgs.msg import Clock
 from sensor_msgs.msg import JointState
-from sorter_control.gripper import Gripper, MAX_WIDTH
+from sorter_control.gripper import FINGER_JOINTS, Gripper, MAX_WIDTH
 from sorter_control.metrics import Metrics
 from sorter_control.scene import Scene
 from std_msgs.msg import Float64, String
@@ -53,14 +53,17 @@ from vision_msgs.msg import Detection3DArray
 
 # Bin centre (x, y) per class, world frame (sorting.world).
 BINS = {
-    'plastic': (0.7, -0.375),
-    'paper': (0.7, -0.125),
-    'metal': (0.7, 0.125),
-    'glass': (0.7, 0.375),
+    'plastic': (0.7, -1.075),
+    'paper': (0.7, -0.825),
+    'metal': (0.7, -0.575),
+    'glass': (0.7, -0.325),
 }
 
 # Ready pose (SRDF ready): shoulder_pan, shoulder_lift, elbow, wrist_1-3.
 READY = [0.0, -2.1, 2.7, -2.1708, -1.5708, 0.0]
+
+# The arm's base along the belt (m, world frame): the torso's place in torso.xacro.
+ARM_Y = -0.7
 
 # Heights, world frame (m).
 BELT_Z = 0.4     # belt surface
@@ -78,16 +81,15 @@ HELD_CLEARANCE = 0.01     # held object's box starts this far above belt
 # A top this close to square (m) has the same width every 90 degrees.
 SQUARE_TOLERANCE = 0.01
 
-# Where the grasp point waits between catches (m, world frame).
-# Over pick_start: 8 cm past the camera's view, which starts at +0.28.
-# The gripper and a held object stay out of the image.
-WAIT = (0.40, 0.20, 0.65)
+# Where the grasp point waits between catches (m, world frame): over pick_start.
+# The arm stands 0.7 m downstream (torso.xacro), so it cannot reach the camera's view.
+WAIT = (0.40, -0.05, 0.65)
 
 # Moving belt. Objects move towards -y: through the see zone, then the pick zone.
 # The arm catches each one at its catch point in the pick zone.
 BELT_TOPIC = '/model/conveyor/link/base_link/track_cmd_vel'
 BELT_DIR = -1.0      # the objects move this way along y
-CLOSE_TIME = 1.0     # gripper.py's time to open or close (s)
+CLOSE_TIME = 0.3     # time the gripper takes to open or close (s); finger limit 0.1 m/s
 IDLE_TIMEOUT = 60.0  # stop if nothing new has come for this long (s)
 
 # Sim time the arm needs for a short move until the fingers touch:
@@ -100,15 +102,14 @@ MIN_LEAD = 5.0
 LEAD_PER_M = 4.0
 
 # The pick zone along the belt (m), see notes.md, Belt zones.
-# Start: 8 cm past the camera's view, under the waiting pose.
-# End: 5 cm inside the arm's reach (IK: -0.75).
-# Once the arm got stuck at -0.67 (no path back to the waiting pose).
-# Since then it goes straight from a catch to the bin, so that path is rarely used.
+# Start: 10 cm inside the arm's reach (IK: 0.75 m upstream of the arm, at +0.05).
+# At 0.0 the lowest grip sometimes hit the belt with the upper arm.
+# End: 10 cm before the belt's end (-1.25), so the object is still fully on the belt.
 PICK_START = WAIT[1]
-PICK_END = -0.70
+PICK_END = -1.15
 
 # Catch steps that fail before the object is held: the run goes on.
-EARLY_STEPS = ('above the catch point', 'down on time')
+EARLY_STEPS = ('above the catch point', 'down on time', 'check the grip')
 
 # Sim time the lift takes after the grip (Pilz LIN ~1.6 s in the logs), plus margin.
 # Other objects are obstacles until then.
@@ -120,6 +121,9 @@ DOWN_TIME = 1.0
 # Objects past the belt's downstream end are gone (m).
 BELT_END_Y = -1.25
 
+# Fingers within this of the closing command (m): nothing stopped them, an empty grip.
+# Seen at 0.1 m/s: empty 2.6–3.7 mm short (lag), held ~10–12 mm (SQUEEZE).
+EMPTY_GAP = 0.006
 
 class PickPlace(Node):
     """Sort the objects on the belt into their bins."""
@@ -299,7 +303,7 @@ class PickPlace(Node):
         goal.orientation.w = 0.0
 
         seed = list(READY)
-        seed[0] = math.atan2(y, x)
+        seed[0] = math.atan2(y - ARM_Y, x)
         with self.moveit.get_planning_scene_monitor().read_only() as scene:
             seed[5] = scene.current_state.get_joint_group_positions('arm')[5]
         state = RobotState(self.moveit.get_robot_model())
@@ -348,7 +352,23 @@ class PickPlace(Node):
         Called right after a move is done: the arm controller only reports
         done when the arm is still and at the goal (controllers.yaml).
         """
-        return self.gripper.set_gripper_width(width)
+        return self.gripper.set_gripper_width(width, CLOSE_TIME)
+
+    def held(self, close_width):
+        """
+        Return True if the fingers hold an object, read after closing.
+
+        Held, the object stops the fingers at about its width.
+        Empty, they reach the closing command: it slipped through.
+        """
+        ok, msg = wait_for_message(
+            JointState, self, '/joint_states', time_to_wait=1.0)
+        if not ok:
+            return True  # no reading: carry on as before
+        gap = sum(msg.position[msg.name.index(j)] for j in FINGER_JOINTS)
+        self.get_logger().info(
+            f'finger gap {gap * 1000:.1f} mm (command {close_width * 1000:.1f} mm)')
+        return gap > close_width + EMPTY_GAP
 
     def grasp_point(self):
         """
@@ -481,7 +501,7 @@ class PickPlace(Node):
 
         # At the bin the angle does not matter, so keep the wrist still:
         # the gripper turns with the base, as much as the base turns.
-        bin_yaw = yaw + math.atan2(bin_y, bin_x) - math.atan2(y, x)
+        bin_yaw = yaw + math.atan2(bin_y - ARM_Y, bin_x) - math.atan2(y - ARM_Y, x)
         return [
             ('above the bin',
              lambda: self.move_to(bin_x, bin_y, release_z, bin_yaw, self.free)),
@@ -579,6 +599,7 @@ class PickPlace(Node):
                  x, y, grasp_z, yaw, self.line, finish_at=down_at)),
             ('measure', lambda: self.metrics.grasp(self.grasp_point())),
             ('close', lambda: self.grip(close_width)),
+            ('check the grip', lambda: self.held(close_width)),
             ('attach',
              lambda: self.scene.attach(held_size, held_centre, track['yaw'])),
             # Held now: the others are obstacles where they are now, not swept.
@@ -599,6 +620,8 @@ class PickPlace(Node):
         self.metrics.finish(failed)
         if failed:
             self.get_logger().error(f'{name}: failed at "{failed}".')
+            if failed == 'check the grip':
+                self.grip(MAX_WIDTH)  # empty: open again for the next object
         else:
             self.get_logger().info(f'{name}: in its bin.')
         return failed
@@ -615,6 +638,9 @@ class PickPlace(Node):
         Stops when every spawned object is caught or missed.
         Also stops when nothing new has come for IDLE_TIMEOUT.
         """
+        # A stopped run may have left the gripper closed: every catch needs it open.
+        self.grip(MAX_WIDTH)
+
         # MoveIt may still be connecting to the joint states and the
         # controller, so the first move can fail. Retry it for up to 10 s,
         # then start the belt.

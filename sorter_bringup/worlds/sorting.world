@@ -126,12 +126,13 @@ file, at the world origin.-->
 
     <!--The four bins. Each is an open box, 25 x 25 cm and 40 cm high (the belt's height):
     a bottom and four walls. The walls' poses are measured from the bin's
-    centre, so moving a bin only means changing its own pose.-->
+    centre, so moving a bin only means changing its own pose. The bins
+    stand beside the arm, which is 0.7 m downstream (torso.xacro).-->
 
     <!--Plastic bin, blue.-->
     <model name="bin_plastic">
       <static>true</static>
-      <pose>0.7 -0.375 0 0 0 0</pose>
+      <pose>0.7 -1.075 0 0 0 0</pose>
       <link name="link">
         <collision name="bottom_collision">
           <pose>0 0 0.005 0 0 0</pose>
@@ -188,7 +189,7 @@ file, at the world origin.-->
     <!--Paper bin, brown.-->
     <model name="bin_paper">
       <static>true</static>
-      <pose>0.7 -0.125 0 0 0 0</pose>
+      <pose>0.7 -0.825 0 0 0 0</pose>
       <link name="link">
         <collision name="bottom_collision">
           <pose>0 0 0.005 0 0 0</pose>
@@ -245,7 +246,7 @@ file, at the world origin.-->
     <!--Metal bin, grey.-->
     <model name="bin_metal">
       <static>true</static>
-      <pose>0.7 0.125 0 0 0 0</pose>
+      <pose>0.7 -0.575 0 0 0 0</pose>
       <link name="link">
         <collision name="bottom_collision">
           <pose>0 0 0.005 0 0 0</pose>
@@ -302,7 +303,7 @@ file, at the world origin.-->
     <!--Glass bin, green.-->
     <model name="bin_glass">
       <static>true</static>
-      <pose>0.7 0.375 0 0 0 0</pose>
+      <pose>0.7 -0.325 0 0 0 0</pose>
       <link name="link">
         <collision name="bottom_collision">
           <pose>0 0 0.005 0 0 0</pose>

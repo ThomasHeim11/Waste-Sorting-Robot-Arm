@@ -44,8 +44,8 @@ depend on the bringup package.-->
     <param name="use_sim_time" value="true"/>
 </node>
 
-<!--Spawns the robot from /robot_description. No height offset, since the
-torso is fixed to the world at the origin.-->
+<!--Spawns the robot from /robot_description. No offset here: the torso's
+place in the world is set in torso.xacro.-->
 <node pkg="ros_gz_sim" exec="create"
     args="-topic robot_description -name sorter"/>
 

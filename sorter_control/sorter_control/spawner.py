@@ -66,7 +66,7 @@ OBJECTS = {
 # the camera's view.
 AREA_X = (0.33, 0.47)
 
-# The row starts in the see zone, 0.55 m before the catch line (y = +0.20).
+# The row starts in the see zone, 0.80 m before the pick zone (y = -0.05).
 # Even at 0.1 m/s the arm then has 5.5 s, more than MIN_LEAD (5 s).
 # New objects are spawned just inside the belt's upstream end (y = 1.25).
 START_Y = 0.75
