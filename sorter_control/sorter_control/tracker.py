@@ -37,6 +37,13 @@ EDGE_Y = 0.42
 # Tracks predicted past the belt's downstream end are forgotten (m).
 BELT_END_Y = -1.25
 
+# A track predicted in the view but not seen for this long is hidden (s).
+# Objects in view are seen ~10 times a second, unless the arm covers them.
+LOST_AFTER = 1.0
+
+# ... and forgotten after this long (s). Seen again before then: same track, same id.
+FORGET_AFTER = 5.0
+
 # The belt's speed, as pick_place sets it (through ros_gz_bridge).
 BELT_TOPIC = '/model/conveyor/link/base_link/track_cmd_vel'
 
@@ -90,6 +97,23 @@ class Tracker(Node):
         return (centre.x,
                 centre.y + self.belt_velocity * (t - seconds(track.header.stamp)))
 
+    def unseen(self, track, now):
+        """Return how long a track has been in view but not seen (s); 0 if out of view."""
+        if self.predict(track, now)[1] <= EDGE_Y:
+            return 0.0
+        return now - seconds(track.header.stamp)
+
+    def gone(self, track, now):
+        """
+        Return True if a track's object is gone, at sim time now (s).
+
+        Gone: past the belt's downstream end, or in view but unseen for FORGET_AFTER.
+        A removed or knocked-off object then does not stay as a ghost.
+        An object the arm covers for a moment keeps its track and id.
+        """
+        y = self.predict(track, now)[1]
+        return y < BELT_END_Y or self.unseen(track, now) > FORGET_AFTER
+
     def match(self, det):
         """
         Return the id of the track this detection belongs to.
@@ -122,15 +146,17 @@ class Tracker(Node):
             det.id = str(track_id)
             self.tracks[track_id] = det
 
-        # Forget objects that have left the belt.
+        # Forget objects that have left the belt, or are gone from the view.
         now = seconds(msg.header.stamp)
         self.tracks = {i: t for i, t in self.tracks.items()
-                       if self.predict(t, now)[1] > BELT_END_Y}
+                       if not self.gone(t, now)}
         self.done &= self.tracks.keys()
 
         out = Detection3DArray()
         out.header = msg.header
-        out.detections = [t for i, t in self.tracks.items() if i not in self.done]
+        # Done and lost (unseen in view) tracks are kept for matching, not published.
+        out.detections = [t for i, t in self.tracks.items()
+                          if i not in self.done and self.unseen(t, now) <= LOST_AFTER]
         self.publisher.publish(out)
 
 

@@ -26,12 +26,12 @@
 - Several runs at different belt speeds.
 - **Default belt speed = the baseline, 0.1 m/s** (the lowest normal speed ~10 years ago). Slower and faster speeds are tried too.
 - **Tune different parameters** and measure each one against the baseline. The teacher wants to see **what was tried**: a change that gives **no improvement is also a result** and goes in the report.
-- **Same for every run:** Kp = 0.1 (Gazebo's default), in-position check on (the default).
+- **Same for every run:** arm speed 1.0 (pick_place's default `speed`: no scaling, the UR5e's own joint limits; 0.4 before 3 Nov), Kp = 0.1 (Gazebo's default), in-position check on (the default).
+- **Teacher (3 Nov):** use one default arm speed; focus only on belt speed and the error over time (grip accuracy).
 
 | Parameter | Where | Default | Try | Expected effect |
 |---|---|---|---|---|
 | Belt speed | `belt_speed` (pick_place) | 0.1 m/s (baseline) | slower (e.g. 0.05) and faster (0.15, 0.2 …) | the main variable |
-| Arm speed | `speed` (pick_place) | 0.4 | 0.4 / 0.7 / 1.0 | shorter pick → keeps up with a faster belt |
 | Camera frame rate | `update_rate` (camera.xacro) | 10 Hz | e.g. 5 / 10 / 20 / 30 Hz | fresher position in the memory; heavier sim |
 | Camera bandwidth (resolution) | `<width>`/`<height>` (camera.xacro) | 640×480 | e.g. 320×240 / 640×480 / 1280×960 | more pixels → more precise position (1 px ≈ 1.6 mm now); heavier sim |
 | Catch method | `catch` (pick_place) | early | line / early | memory: picking early vs a fixed catch line |
@@ -57,7 +57,7 @@ The camera is moved upstream (camera y = +0.80), so it only sees the first part 
 
 - Arm reach, measured with IK (2 Nov): the gripper can point down all the way across the belt from y +0.75 to −0.75, at every grip height (0.43 / 0.53 / 0.65 m). Symmetric, since the arm base is at y = 0.
 - pick_start +0.20: set by the camera gap, not the reach (further upstream the gripper would be in the image).
-- pick_end −0.70: 5 cm inside the limit. At the very edge the arm is stretched out, moves are slower and straight (Pilz LIN) moves can fail; the test only checked the end pose, not the path.
+- pick_end −0.70 (3 Nov: back from −0.55). 5 cm inside the reach limit. At −0.67 the arm once got stuck (no path back to the waiting pose); since then it goes straight from a catch to the bin. With −0.55 a plastic in the close test (gap 0.10 m) was given up at −0.42; it would have been caught at about −0.59.
 - The gap is part of pick_start: the edge of the view minus the gripper and the object (half the longest object 5 cm + fingers ~2 cm). Same as industrial conveyor tracking (a pick window with start and end limits).
 - Bins stay where they are. With the camera at +0.70 the arm over the glass bin (+0.375) would be at the edge of the image; moving the bins 0.3 m downstream would put the plastic bin out of reach (0.97 m from the base, reach ~0.88 m). So the camera goes to +0.80 instead: the view starts at +0.28 at belt height and +0.40 at 0.6 m, and the arm over the glass bin is out of the image.
 - Waiting pose above pick_start: (0.40, +0.20, 0.65); at that height the view starts at about +0.43.
@@ -83,7 +83,7 @@ The camera is moved upstream (camera y = +0.80), so it only sees the first part 
 2. Tracker node: the memory in its own program, always up to date.
 3. Pick early: intercept point instead of the fixed catch line (`catch:=line|early`).
 4. Objects close together: "too close" check, grip check.
-5. Make it work at 0.1 m/s: shorter pick cycle (arm speed, faster gripper, fewer steps), shorter swept boxes, conveyor tracking if needed.
+5. Make it work at 0.1 m/s: shorter pick cycle (faster gripper, fewer steps; arm speed stays 1.0), shorter swept boxes, conveyor tracking if needed.
 6. The experiment: belt speed around the default 0.1 m/s (slower and faster), plus the tuning tries.
 
 **Done (2 Nov):** one branch `main` with the moving belt only (still-belt code removed, kept as git tag `still-belt`); default start position (arm pointing up); grip accuracy measured right before the grip; stream spawner (`count`, `gap`, `seed`). Tested: stream of 10 at 0.02 m/s, 10/10 caught and in the right bin, grip accuracy 0.8–2.0 mm (one glass 7.2 mm).
