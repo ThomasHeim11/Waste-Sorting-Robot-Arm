@@ -28,7 +28,8 @@ Columns:
         the run started), including looking and waiting: the throughput.
     failure: the step that failed, empty if every step worked, or
         not picked for an object the robot never picked (knocked off),
-        or missed for one that came too soon to catch.
+        missed for one that came too soon to catch, or too close for
+        one that rode past because the arm could not grip it without a collision.
 """
 
 import csv
