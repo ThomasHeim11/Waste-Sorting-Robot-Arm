@@ -30,6 +30,7 @@ import math
 import time
 
 from control_msgs.action import FollowJointTrajectory
+from control_msgs.msg import JointTrajectoryControllerState
 from geometry_msgs.msg import Pose
 from moveit.core.robot_state import RobotState
 from moveit.planning import MoveItPy, PlanRequestParameters
@@ -138,6 +139,13 @@ BELT_END_Y = -1.25
 EMPTY_GAP = 0.006
 
 
+def passes(log, i, width):
+    """Return the sim time column i of the finger log passes below width, between two readings."""
+    for p, q in zip(log, log[1:]):
+        if q[i] <= width < p[i]:
+            return p[0] + (q[0] - p[0]) * (p[i] - width) / (p[i] - q[i])
+
+
 class PickPlace(Node):
     """Sort the objects on the belt into their bins."""
 
@@ -153,6 +161,11 @@ class PickPlace(Node):
         self.declare_parameter('results', '~/.ros/sorter_results.csv')
         self.declare_parameter('record', '~/.ros/sorter_objects.json')
         self.gripper = Gripper(self)
+
+        # The commanded and real finger gap while calibrate_grip() closes.
+        self.finger_log = None
+        self.create_subscription(JointTrajectoryControllerState,
+                                 '/gripper_controller/controller_state', self.on_fingers, 100)
 
         # Objects let past (missed or too close): still on the belt, in the way.
         self.passing = []
@@ -435,6 +448,31 @@ class PickPlace(Node):
         self.wait_until(self.sim_seconds() + RELEASE_TIME)
         return True
 
+    def on_fingers(self, msg):
+        """Log the commanded and real finger gap with their sim time, while calibrate_grip() closes."""
+        if self.finger_log is not None:
+            t = Time.from_msg(msg.header.stamp).nanoseconds / 1e9
+            self.finger_log.append(
+                (t, sum(msg.reference.positions), sum(msg.feedback.positions)))
+
+    def calibrate_grip(self):
+        """
+        Measure how far the real fingers trail a close command (s).
+
+        Closes in the air and logs the commanded and real gap from the gripper controller.
+        The lag is the time between the two passing `width`, both on the controller's clock.
+        """
+        width = MAX_WIDTH / 2 + SQUEEZE
+        self.finger_log = []
+        self.grip(width - SQUEEZE)
+        # The real fingers pass width after the command ends: let them settle first.
+        self.wait_until(self.sim_seconds() + CLOSE_TIME)
+        self.grip(MAX_WIDTH)
+        log, self.finger_log = self.finger_log, None
+        command, real = (passes(log, i, width) for i in (1, 2))
+        self.get_logger().info(f'grip lag {(real - command) * 1000:.0f} ms')
+        return real - command
+
     def held(self, close_width):
         """
         Return True if the fingers hold an object, read after closing.
@@ -702,9 +740,11 @@ class PickPlace(Node):
                  x, y, grasp_z, yaw, self.line, finish_at=down_at)),
             # Close at the planned moment, whenever the arm finished settling.
             # If it settled late, close at once rather than fail.
-            ('wait for the object', lambda: self.wait_until(catch_t - touch) or True),
+            ('wait for the object',
+             lambda: self.wait_until(catch_t - touch - self.grip_lag) or True),
             ('measure',
-             lambda: self.metrics.grasp(self.grasp_point(), self.sim_seconds() + touch)),
+             lambda: self.metrics.grasp(self.grasp_point(),
+                                        self.sim_seconds() + touch + self.grip_lag)),
             ('close', lambda: self.grip(close_width)),
             ('check the grip', lambda: self.held(close_width)),
             ('attach',
@@ -746,6 +786,7 @@ class PickPlace(Node):
         """
         # A stopped run may have left the gripper closed: every catch needs it open.
         self.grip(MAX_WIDTH)
+        self.grip_lag = self.calibrate_grip()
 
         # MoveIt may still be connecting to the joint states and the
         # controller, so the first move can fail. Retry it for up to 10 s,
