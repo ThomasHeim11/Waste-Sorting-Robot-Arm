@@ -825,8 +825,7 @@ class PickPlace(Node):
             if not self.tracks:
                 # Nothing to catch now: wait over the start of the pick zone.
                 if not self.move_wait():
-                    self.get_logger().error('Could not reach the waiting pose.')
-                    break
+                    self.get_logger().warning('Could not reach the waiting pose; trying again.')
                 if now - last_new > IDLE_TIMEOUT:
                     self.get_logger().warning('Nothing new on the belt.')
                     break
@@ -845,8 +844,7 @@ class PickPlace(Node):
             # All blocked now: wait over the start of the pick zone, then look again.
             if chosen is None:
                 if not self.move_wait():
-                    self.get_logger().error('Could not reach the waiting pose.')
-                    break
+                    self.get_logger().warning('Could not reach the waiting pose; trying again.')
                 continue
 
             # Catch it; can_grip() left the others in the scene as obstacles.
