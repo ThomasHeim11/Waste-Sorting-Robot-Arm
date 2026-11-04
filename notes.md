@@ -39,12 +39,6 @@
 
 - For each try, log: the setting, pick accuracy (mm), caught vs missed, and whether the camera actually delivered the frame rate (the VM may not keep up).
 
-**Camera setup (teacher: all three are OK). Decided: one fixed camera for now.**
-- **Fixed camera over the belt** (the main setup): sees the whole see zone all the time, so the memory gets new objects while the arm works. Industry standard for sorting on a belt.
-- **Wrist camera** (on the arm): closer, so more precise, but only sees where the arm points; it cannot watch the belt while the arm carries an object to a bin.
-- **Hybrid** (a possible try): the fixed camera finds and tracks; the wrist camera takes one look right before the grip and corrects the position. Tests directly whether pick accuracy improves.
-- **Second fixed camera over the pick zone** (teacher: works in theory, what we have also works): would see knocked objects again and give a fresh position right before the grip, but the arm is then in the image. Optional.
-
 ### Belt zones (teacher agreed, 2 Nov)
 The camera is moved upstream (camera y = +0.80), so it only sees the first part of the belt. The arm is never in the image.
 

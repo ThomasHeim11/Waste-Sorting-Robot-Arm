@@ -147,7 +147,8 @@ class PickPlace(Node):
             Parameter('use_sim_time', value=True)])
         # 1.0: no scaling, the arm's own joint limits (teacher, 3 Nov: the arm's default).
         self.declare_parameter('speed', 1.0)
-        self.declare_parameter('belt_speed', 0.02)
+        # 0.1 m/s: the baseline, a normal belt speed ~10 years ago (notes.md).
+        self.declare_parameter('belt_speed', 0.1)
         self.declare_parameter('run', '')
         self.declare_parameter('results', '~/.ros/sorter_results.csv')
         self.declare_parameter('record', '~/.ros/sorter_objects.json')

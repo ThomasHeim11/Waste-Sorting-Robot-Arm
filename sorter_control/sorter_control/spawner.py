@@ -72,9 +72,9 @@ AREA_X = (0.33, 0.47)
 START_Y = 0.75
 SPAWN_Y = 1.10
 
-# Default gap along the belt (m): at 0.02 m/s, 17.5 s per object, enough
-# for one pick.
-GAP = 0.35
+# Default gap along the belt (m): at the baseline 0.1 m/s, an object every 7 s.
+# One pick takes 6.0-6.8 s, so the arm keeps up. Other speeds: speed x 7 s.
+GAP = 0.7
 
 # Cardboard lies along the belt, so its short side (7 cm) is across it, where
 # the gripper closes. The rest are square or round.
