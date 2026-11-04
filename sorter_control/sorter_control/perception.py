@@ -50,7 +50,7 @@ from vision_msgs.msg import Detection3D, Detection3DArray, ObjectHypothesisWithP
 # OpenCV hue runs 0-179. Format: (low H, S, V), (high H, S, V).
 CLASSES = {
     'plastic': ((100, 80, 50), (120, 255, 255)),   # blue
-    'paper': ((10, 60, 50), (25, 255, 255)),       # brown
+    'cardboard': ((10, 60, 50), (25, 255, 255)),   # brown
     'glass': ((55, 60, 50), (80, 255, 255)),       # green
     'metal': ((0, 0, 35), (179, 30, 255)),         # grey, brighter than belt
 }
@@ -60,7 +60,7 @@ CLASSES = {
 # size is within SIZE_TOLERANCE of these on every side.
 SIZES = {
     'plastic': (0.06, 0.06, 0.06),
-    'paper': (0.10, 0.07, 0.04),
+    'cardboard': (0.10, 0.07, 0.04),
     'glass': (0.07, 0.07, 0.15),
     'metal': (0.066, 0.066, 0.12),
 }

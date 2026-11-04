@@ -186,8 +186,8 @@ file, at the world origin.-->
       </link>
     </model>
 
-    <!--Paper bin, brown.-->
-    <model name="bin_paper">
+    <!--Cardboard bin, brown.-->
+    <model name="bin_cardboard">
       <static>true</static>
       <pose>0.7 -0.825 0 0 0 0</pose>
       <link name="link">

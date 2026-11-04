@@ -6,7 +6,7 @@
 
 ### Classes
 - Plastic --> blue
-- Paper --> brown
+- Cardboard --> brown
 - Metal --> grey
 - Glass --> green
 
@@ -65,7 +65,7 @@ The camera is moved upstream (camera y = +0.80), so it only sees the first part 
 
 **Objects close together (teacher's question):**
 - Today: the fingers always close across the belt (the only way on a moving belt without conveyor tracking: along the belt the object would hit a finger); other objects are boxes in MoveIt; the spawner keeps them apart (one row, `gap`).
-- Problems: the open fingers can hit a neighbour beside it; a knocked object is no longer where its track says, and with the camera upstream nobody sees it again; an object turned across the belt (paper 10 cm) does not fit the 10 cm opening.
+- Problems: the open fingers can hit a neighbour beside it; a knocked object is no longer where its track says, and with the camera upstream nobody sees it again; an object turned across the belt (cardboard 10 cm) does not fit the 10 cm opening.
 - Singulation as in industry: objects come one at a time with a minimum gap. `gap` is an experiment variable.
 - "Too close" check: skip an object if another is inside the fingers' area at the catch time (logged).
 - Grip check: finger width after closing (held vs empty grip).

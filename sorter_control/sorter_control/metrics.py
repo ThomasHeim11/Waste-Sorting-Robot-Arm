@@ -11,9 +11,9 @@ Columns:
     run, speed: the run's label and MoveIt speed scaling.
     belt_speed: the belt's speed (m/s).
     object, true_class, predicted_class: the object and its two classes.
-    start_x, start_y: where the object really was when its pick started (m).
+    start_x, start_y: where the object really was at the Gazebo read in its pick (m).
     detect_error_mm: the predicted position (from the track) vs the true
-        position, at the same moment.
+        position, at the read's time stamp.
     goal_x, goal_y: where the gripper was sent to grasp: the catch point (m).
     actual_x, actual_y: where the gripper really was at the grasp (m).
     tracking_error_mm: the gripper's actual vs goal position.
@@ -103,6 +103,7 @@ class Metrics:
         self.node = node
         self.belt_velocity = belt_velocity
         self.contact_xy = None
+        self.contact_time = None
         self.results = os.path.expanduser(results)
         self.run = run
         self.speed = speed
@@ -115,20 +116,11 @@ class Metrics:
         self.start_time = None
         self.last_end = None
         self.done = set()
+        self.pending = []  # finished rows whose final place is not measured yet
 
     def begin(self):
         """Mark the start of the run, for the first object's time."""
         self.last_end = self.node.sim_now()
-
-    def true_positions(self):
-        """
-        Return where each spawned object really is now: {name: (x, y, z)}.
-
-        Read from Gazebo's pose topic. Empty if Gazebo does not answer.
-        """
-        names = {o['name'] for o in self.truth}
-        positions, _ = gazebo_positions()
-        return {n: p for n, p in positions.items() if n in names}
 
     def expect(self, contact_time):
         """
@@ -138,10 +130,14 @@ class Metrics:
         the belt: its true position from Gazebo, moved on by the belt to
         contact_time (sim time, s). Reading Gazebo here, not at the grip,
         keeps the read (about 0.2 s) from delaying the grip itself.
+        It is the pick's only read: it also matches the object and measures earlier ones.
         """
         positions, stamp = gazebo_positions()
+        self.identify(self.row, positions, stamp)
+        self.settle(positions, stamp)
         here = positions.get(self.row['object'])
         self.contact_xy = None
+        self.contact_time = contact_time
         if here:
             travel = self.belt_velocity * (contact_time - stamp)
             self.contact_xy = (here[0], here[1] + travel)
@@ -151,51 +147,59 @@ class Metrics:
         """Set where the gripper is sent to grasp: the catch point."""
         self.row.update(goal_x=round(x, 4), goal_y=round(y, 4))
 
-    def start(self, predicted, x, y):
+    def start(self, predicted, x, y, t):
         """
-        Start a row for the tracked object predicted to be at (x, y) now.
+        Start a row for the tracked object predicted to be at (x, y) at sim time t (s).
 
-        It is matched to the spawned object really closest to (x, y) now,
-        among those not done yet.
+        No Gazebo read here: the arm would stand still for it.
+        Which object it is gets matched at the next read (identify()).
         """
-        asked = self.node.sim_now()
-        here = self.true_positions()
-        left = [o for o in self.truth
-                if o['name'] in here and o['name'] not in self.done]
-        if left:
-            obj = min(left, key=lambda o: math.dist((x, y), here[o['name']][:2]))
-            start = here[obj['name']][:2]
-        else:
-            # Gazebo did not answer: the closest spawn place in the record.
-            obj = min(self.truth,
-                      key=lambda o: math.dist((x, y), (o['x'], o['y'])))
-            start = (obj['x'], obj['y'])
-        self.done.add(obj['name'])
-        if self.last_end is not None:
-            # Asking Gazebo is measuring, not work: leave it out.
-            self.last_end += self.node.sim_now() - asked
-
         self.row = dict.fromkeys(COLUMNS, '')
         self.row.update(
             run=self.run, speed=self.speed,
-            belt_speed=abs(self.belt_velocity), object=obj['name'],
-            true_class=obj['class'], predicted_class=predicted,
-            start_x=round(start[0], 4), start_y=round(start[1], 4),
-            detect_error_mm=mm((x, y), start),
+            belt_speed=abs(self.belt_velocity), predicted_class=predicted,
             goal_x=round(x, 4), goal_y=round(y, 4))
+        # The track's prediction, for the match: not a column, removed by identify().
+        self.row['_predicted'] = (x, y, t)
         self.start_time = self.node.sim_now()
 
-    def grasp(self, actual):
+    def identify(self, row, positions, stamp):
+        """
+        Match a row to its spawned object, from one Gazebo read at sim time stamp (s).
+
+        The prediction is moved on by the belt to stamp, so both are compared at the same moment.
+        The closest object not done yet is the one. Without Gazebo: the closest spawn place.
+        """
+        x, y, t = row.pop('_predicted')
+        here = (x, y + self.belt_velocity * (stamp - t))
+        left = [o for o in self.truth
+                if o['name'] in positions and o['name'] not in self.done]
+        if left:
+            obj = min(left, key=lambda o: math.dist(here, positions[o['name']][:2]))
+            start = positions[obj['name']][:2]
+        else:
+            obj = min(self.truth,
+                      key=lambda o: math.dist((x, y), (o['x'], o['y'])))
+            start = here = (obj['x'], obj['y'])
+        self.done.add(obj['name'])
+        row.update(
+            object=obj['name'], true_class=obj['class'],
+            start_x=round(start[0], 4), start_y=round(start[1], 4),
+            detect_error_mm=mm(here, start))
+
+    def grasp(self, actual, contact_time):
         """
         Record where the gripper really is when it grasps, from its Pose.
 
-        Called right before the fingers close. The object is compared
-        where it is when the fingers meet it (see expect()).
+        Called right before the fingers close; they touch the object at contact_time (sim time, s).
+        The object is moved on by the belt from expect()'s planned time to then.
+        So a late close shows as grip error.
         """
         goal = (self.row['goal_x'], self.row['goal_y'])
         start = (self.row['start_x'], self.row['start_y'])
         if self.contact_xy:
-            start = self.contact_xy
+            late = contact_time - self.contact_time
+            start = (self.contact_xy[0], self.contact_xy[1] + self.belt_velocity * late)
         here = (actual.position.x, actual.position.y)
         self.row.update(
             actual_x=round(here[0], 4), actual_y=round(here[1], 4),
@@ -204,8 +208,11 @@ class Metrics:
         return True
 
     def finish(self, failure):
-        """Measure where the object ended up and append the row."""
-        # Sim time first, so the measuring below is not counted.
+        """
+        End the row; where the object ended up is measured later (settle()).
+
+        The arm goes on at once.
+        """
         end = self.node.sim_now()
         if self.start_time is not None:
             elapsed = end - self.start_time
@@ -213,33 +220,43 @@ class Metrics:
             if self.last_end is not None:
                 since = end - self.last_end
                 self.row['time_per_object_s'] = round(since.nanoseconds / 1e9, 2)
+            # The next object's time starts now.
+            self.last_end = end
         self.row['failure'] = failure or ''
+        self.pending.append(self.row)
 
-        # Let the object settle in the bin, then ask Gazebo where it is.
-        time.sleep(1.0)
-        pose = self.true_positions().get(self.row['object'])
-        if pose:
-            x, y, z = pose[:3]
-            place = self.place(x, y, z)
-            own = self.bins[self.row['true_class']]
-            self.row.update(
-                final_x=round(x, 4), final_y=round(y, 4), final_z=round(z, 4),
-                final_place=place,
-                correct_bin=int(place == self.row['true_class']),
-                release_error_mm=mm((x, y), own))
+    def settle(self, positions, stamp):
+        """
+        Fill in where the finished objects ended up, then append their rows.
 
-        # Append, with the header if the file is new.
+        positions holds every object's place from one Gazebo read at sim time stamp (s).
+        Rows not matched yet (missed objects, early failures) are matched first.
+        """
+        for row in self.pending:
+            if '_predicted' in row:
+                self.identify(row, positions, stamp)
+            pose = positions.get(row['object'])
+            if pose:
+                x, y, z = pose[:3]
+                place = self.place(x, y, z)
+                own = self.bins[row['true_class']]
+                row.update(
+                    final_x=round(x, 4), final_y=round(y, 4), final_z=round(z, 4),
+                    final_place=place,
+                    correct_bin=int(place == row['true_class']),
+                    release_error_mm=mm((x, y), own))
+            self.write(row)
+        self.pending = []
+
+    def write(self, row):
+        """Append one row to the results file, with the header if the file is new."""
         new = not os.path.exists(self.results)
         os.makedirs(os.path.dirname(self.results), exist_ok=True)
         with open(self.results, 'a', newline='') as f:
             writer = csv.DictWriter(f, fieldnames=COLUMNS)
             if new:
                 writer.writeheader()
-            writer.writerow(self.row)
-
-        # The next object's time starts now, after the measuring above.
-        if self.start_time is not None:
-            self.last_end = self.node.sim_now()
+            writer.writerow(row)
 
     def finish_rest(self):
         """
@@ -247,7 +264,13 @@ class Metrics:
 
         For example one the arm knocked off the belt: it counts as not
         sorted, with the place where it really ended up.
+        Also measures the last picked objects, after they settle.
         """
+        # The last object needs a moment to settle in its bin; one read for all.
+        time.sleep(1.0)
+        positions, stamp = gazebo_positions()
+        # The rows still waiting first: they mark their objects as done.
+        self.settle(positions, stamp)
         for obj in self.truth:
             if obj['name'] in self.done:
                 continue
@@ -259,6 +282,7 @@ class Metrics:
                 start_x=round(obj['x'], 4), start_y=round(obj['y'], 4))
             self.start_time = None
             self.finish('not picked')
+        self.settle(positions, stamp)
 
     def place(self, x, y, z):
         """Return the bin a point is in, or belt or floor."""

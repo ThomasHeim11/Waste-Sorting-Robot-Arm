@@ -38,6 +38,7 @@ from moveit_configs_utils import MoveItConfigsBuilder
 import numpy as np
 import rclpy
 from rclpy.action import ActionClient
+from rclpy.duration import Duration
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.parameter import Parameter
@@ -54,7 +55,7 @@ from vision_msgs.msg import Detection3DArray
 # Bin centre (x, y) per class, world frame (sorting.world).
 BINS = {
     'plastic': (0.7, -1.075),
-    'paper': (0.7, -0.825),
+    'cardboard': (0.7, -0.825),
     'metal': (0.7, -0.575),
     'glass': (0.7, -0.325),
 }
@@ -70,7 +71,8 @@ BELT_Z = 0.4     # belt surface
 BIN_TOP = 0.40   # top of the bin walls: level with the belt (sorting.world)
 
 # Move distances (m).
-ABOVE = 0.10              # stop this far above object or bin
+ABOVE = 0.10              # release this far above the bin walls
+CATCH_ABOVE = 0.05        # wait and lift this far above the tallest object under the gripper
 GRIP_DEPTH = 0.04         # fingertips below the object's top
 BELT_CLEARANCE = 0.01     # fingertips never closer to the belt
 TIP_BELOW_GRASP = 0.02    # fingertips below grasp_point (gripper.xacro)
@@ -81,6 +83,10 @@ HELD_CLEARANCE = 0.01     # held object's box starts this far above belt
 # A top this close to square (m) has the same width every 90 degrees.
 SQUARE_TOLERANCE = 0.01
 
+# An object is under the gripper this close to the catch point (m): across, along the belt.
+# Half the gripper (0.07 across, 0.025 along) plus half the longest object (0.05).
+UNDER = (0.12, 0.08)
+
 # Where the grasp point waits between catches (m, world frame): over pick_start.
 # The arm stands 0.7 m downstream (torso.xacro), so it cannot reach the camera's view.
 WAIT = (0.40, -0.05, 0.65)
@@ -90,16 +96,22 @@ WAIT = (0.40, -0.05, 0.65)
 BELT_TOPIC = '/model/conveyor/link/base_link/track_cmd_vel'
 BELT_DIR = -1.0      # the objects move this way along y
 CLOSE_TIME = 0.3     # time the gripper takes to open or close (s); finger limit 0.1 m/s
+RELEASE_TIME = 0.15  # wait this long at the bin: fingers about half open, object free (s)
+
+# The arm reports a move done only once settled (in-position check, Kp 0.1): 0.2-0.4 s late.
+# So it goes down this much early, and the close waits for the clock (s).
+SETTLE_MARGIN = 0.6
+
 IDLE_TIMEOUT = 60.0  # stop if nothing new has come for this long (s)
 
-# Sim time the arm needs for a short move until the fingers touch:
-# above the catch point ~1.6 s, down ~1.0 s, closing ~0.8 s, plus margin.
-# 4 s was too short: the first test was too late for one object.
-MIN_LEAD = 5.0
+# Sim time the arm needs for a short move until the fingers touch, at arm speed 1.0:
+# Gazebo read ~0.15 s, above the catch point ~1.6 s, down ~0.7 s, closing ~0.3 s.
+# Plus ~0.7 s margin. It was 5.0 s, measured at arm speed 0.4.
+MIN_LEAD = 3.5
 
 # A longer move to the catch point takes longer (s per m the arm travels).
-# Seen: a move 0.5 m longer took ~2 s more.
-LEAD_PER_M = 4.0
+# At arm speed 1.0, moves of 0.3–0.8 m took 1.5–1.65 s; 1.5 s/m keeps a margin.
+LEAD_PER_M = 1.5
 
 # The pick zone along the belt (m), see notes.md, Belt zones.
 # Start: 10 cm inside the arm's reach (IK: 0.75 m upstream of the arm, at +0.05).
@@ -124,6 +136,7 @@ BELT_END_Y = -1.25
 # Fingers within this of the closing command (m): nothing stopped them, an empty grip.
 # Seen at 0.1 m/s: empty 2.6–3.7 mm short (lag), held ~10–12 mm (SQUEEZE).
 EMPTY_GAP = 0.006
+
 
 class PickPlace(Node):
     """Sort the objects on the belt into their bins."""
@@ -237,18 +250,22 @@ class PickPlace(Node):
         self.avoid_tracks(self.others, now, now)
         return True
 
-    def wait_until_still(self, timeout=2.0):
+    def wait_until_still(self, timeout=0.5):
         """
-        Wait until the arm stands still: all joint speeds near zero.
+        Wait until the arm stands still: its joint speeds near zero.
 
         MoveIt plans from the latest joint states. If they still show the
         last move, the plan starts where the arm no longer is.
+        Only the arm counts: the fingers may still be opening (release()).
+        MoveIt's own wait_for_current_robot_state() cannot take sim time from Python.
         """
         end = time.time() + timeout
         while time.time() < end:
             ok, msg = wait_for_message(
                 JointState, self, '/joint_states', time_to_wait=1.0)
-            if ok and msg.velocity and max(map(abs, msg.velocity)) < 0.01:
+            arm = [abs(v) for n, v in zip(msg.name, msg.velocity)
+                   if n not in FINGER_JOINTS] if ok else []
+            if arm and max(arm) < 0.01:
                 return
 
     def execute(self, params, finish_at=None, tries=3):
@@ -263,12 +280,8 @@ class PickPlace(Node):
         the arm controller says so (in_position, controllers).
         """
         self.wait_until_still()
-        for _ in range(tries):
-            plan = self.arm.plan(single_plan_parameters=params)
-            if plan:
-                break
-        else:
-            self.get_logger().error('Planning found no path.')
+        plan = self.plan(params, tries)
+        if plan is None:
             return False
         if finish_at is not None and not self.wait_until(
                 finish_at - plan.trajectory.duration):
@@ -277,6 +290,61 @@ class PickPlace(Node):
         if not self.moveit.execute(plan.trajectory, controllers=[]):
             self.get_logger().error('The controller did not finish the move.')
             return False
+        return True
+
+    def plan(self, params, tries=3):
+        """Plan from the set start to the set goal. Return the plan, or None; see execute()."""
+        for _ in range(tries):
+            plan = self.arm.plan(single_plan_parameters=params)
+            if plan:
+                return plan
+        self.get_logger().error('Planning found no path.')
+        return None
+
+    def lift_to_bin(self, x, y, lift_z, yaw, bin_pose):
+        """
+        Lift straight up from the grip, then go to the bin: one motion without a stop.
+
+        Both moves are planned first: the lift (Pilz LIN), then the bin move (OMPL) from its end.
+        Joined into one execution, the arm does not stop, settle and plan in between.
+        bin_pose: (x, y, z, yaw) of the grasp point over the bin.
+        """
+        lift = self.ik_state(x, y, lift_z, yaw)
+        drop = self.ik_state(*bin_pose)
+        if lift is None or drop is None:
+            self.get_logger().error('No IK solution for the lift or over the bin.')
+            return False
+
+        self.wait_until_still()
+        self.arm.set_start_state_to_current_state()
+        self.arm.set_goal_state(robot_state=lift)
+        up = self.plan(self.line)
+        if up is None:
+            return False
+        self.arm.set_start_state(robot_state=lift)
+        self.arm.set_goal_state(robot_state=drop)
+        over = self.plan(self.free)
+        if over is None:
+            return False
+
+        # The bin move's points after the lift's, its times shifted to follow on.
+        joined = up.trajectory.get_robot_trajectory_msg()
+        points = joined.joint_trajectory.points
+        shift = Duration.from_msg(points[-1].time_from_start).nanoseconds
+        for point in over.trajectory.get_robot_trajectory_msg().joint_trajectory.points[1:]:
+            t = Duration.from_msg(point.time_from_start).nanoseconds + shift
+            point.time_from_start = Duration(nanoseconds=t).to_msg()
+            points.append(point)
+
+        # Each part keeps its own timing: the lift stays as gentle as Pilz plans it.
+        # Retimed as one path, the lift started 2-3x harder and objects slipped out.
+        moves = up.trajectory
+        moves.set_robot_trajectory_msg(lift, joined)
+        if not self.moveit.execute(moves, controllers=[]):
+            self.get_logger().error('The controller did not finish the move.')
+            return False
+        self.gripper_yaw = bin_pose[3]
+        self.gripper_xy = bin_pose[:2]
         return True
 
     def move_wait(self):
@@ -353,6 +421,18 @@ class PickPlace(Node):
         done when the arm is still and at the goal (controllers.yaml).
         """
         return self.gripper.set_gripper_width(width, CLOSE_TIME)
+
+    def release(self):
+        """
+        Open the gripper above the bin, but wait only until the object is free.
+
+        The fingers finish opening while the arm moves on to the next object.
+        That saves ~0.3 s per pick over waiting for the full open.
+        """
+        if not self.gripper.set_gripper_width(MAX_WIDTH, CLOSE_TIME, wait=False):
+            return False
+        self.wait_until(self.sim_seconds() + RELEASE_TIME)
+        return True
 
     def held(self, close_width):
         """
@@ -455,13 +535,13 @@ class PickPlace(Node):
         """Mark an object caught or missed, here and in the tracker."""
         self.done.add(track['id'])
         self.done_pub.publish(String(data=track['id']))
-    
+
     def let_pass(self, track, now, reason):
         """Let an object ride past: log it, and keep it as an obstacle on the belt."""
         self.mark_done(track)
         self.tracks.remove(track)
         self.passing.append(track)
-        self.metrics.start(track['class'], *self.predict(track, now))
+        self.metrics.start(track['class'], *self.predict(track, now), now)
         self.metrics.finish(reason)
         self.get_logger().warning(f"{track['class']}: {reason}.")
 
@@ -481,17 +561,17 @@ class PickPlace(Node):
         # Fingers wide open, as they go down. A new state has them closed.
         state.set_to_default_values('gripper', 'open')
         state.update()
-        self.avoid_tracks(others, catch_t - CLOSE_TIME - DOWN_TIME,
+        self.avoid_tracks(others, catch_t - CLOSE_TIME - DOWN_TIME - SETTLE_MARGIN,
                           catch_t + CLOSE_TIME + LIFT_TIME)
         with self.moveit.get_planning_scene_monitor().read_only() as scene:
             # '' checks the whole robot, fingers too. 'arm' leaves them out.
             return not scene.is_state_colliding(state, '', False)
 
-    def bin_steps(self, name, x, y, yaw, hang):
+    def bin_steps(self, name, x, y, yaw, hang, lift_z):
         """
-        Return the steps from the lifted object to its release over its bin.
+        Return the steps from the gripped object to its release over its bin.
 
-        One free move goes above the bin, and the gripper opens there.
+        One motion lifts it to lift_z and goes above the bin, and the gripper opens there.
         No moves down and up: the next move takes the arm away from the bin.
         The object falls ABOVE further; the metrics show if it bounces out.
         """
@@ -502,10 +582,11 @@ class PickPlace(Node):
         # At the bin the angle does not matter, so keep the wrist still:
         # the gripper turns with the base, as much as the base turns.
         bin_yaw = yaw + math.atan2(bin_y - ARM_Y, bin_x) - math.atan2(y - ARM_Y, x)
+        bin_pose = (bin_x, bin_y, release_z, bin_yaw)
         return [
-            ('above the bin',
-             lambda: self.move_to(bin_x, bin_y, release_z, bin_yaw, self.free)),
-            ('open above the bin', lambda: self.grip(MAX_WIDTH)),
+            ('lift and to the bin',
+             lambda: self.lift_to_bin(x, y, lift_z, yaw, bin_pose)),
+            ('open above the bin', self.release),
             ('detach', self.scene.detach),
         ]
 
@@ -532,7 +613,7 @@ class PickPlace(Node):
             return max(track['length'], track['width'])  # square or round
         return (abs(track['length'] * math.cos(track['yaw']))
                 + abs(track['width'] * math.sin(track['yaw'])))
-    
+
     def grasp_z(self, track):
         """Return the grasp point's height for an object: fingertips GRIP_DEPTH below its top."""
         tips_z = max(track['top_z'] - GRIP_DEPTH, BELT_Z + BELT_CLEARANCE)
@@ -559,6 +640,25 @@ class PickPlace(Node):
         y = min(y, PICK_START)
         return y, self.arrival(track, y)
 
+    def approach_z(self, track, catch_y, catch_t):
+        """
+        Return the grasp point's height above the catch point: where it waits and lifts to.
+
+        CATCH_ABOVE over the tallest object under the gripper, from now until the lift.
+        Usually that is the object itself. A taller one let past may slide under first.
+        """
+        now = self.sim_seconds()
+        lifted = catch_t + CLOSE_TIME + LIFT_TIME
+        top = track['top_z']
+        for other in self.others:
+            x, y_now = self.predict(other, now)
+            y_end = self.predict(other, lifted)[1]
+            # It moves towards -y: under the gripper if it crosses the catch point by then.
+            near_x = abs(x - track['x']) < UNDER[0]
+            if near_x and y_end - UNDER[1] <= catch_y <= y_now + UNDER[1]:
+                top = max(top, other['top_z'])
+        return top + CATCH_ABOVE
+
     def catch_and_place(self, track, catch_y, catch_t):
         """
         Catch one object at its catch point and place it in its bin.
@@ -572,24 +672,26 @@ class PickPlace(Node):
         width = self.across(track)
         close_width = width - SQUEEZE
 
-        # The gripper is already fully open: it opened in the bin (or at
-        # the start), and every object needs it wide open to slide in.
+        # The gripper is already fully open: it opened on the way from the bin
+        # (or at the start), and every object needs it wide open to slide in.
         open_width = MAX_WIDTH
         yaw = self.best_yaw(math.pi / 2, 1.0, 0.0)  # fingers close along x
 
         grasp_z = self.grasp_z(track)
+        above_z = self.approach_z(track, catch_y, catch_t)
         held_size = (track['length'], track['width'],
                      track['top_z'] - BELT_Z - HELD_CLEARANCE)
         held_centre = (x, y, (track['top_z'] + BELT_Z + HELD_CLEARANCE) / 2)
 
         # Closing takes CLOSE_TIME and touches the object part of the way,
         # so be down that much before its centre reaches the catch point.
+        # SETTLE_MARGIN earlier still: the arm settles, then the close waits for the clock.
         touch = (open_width - width) / (open_width - close_width) * CLOSE_TIME
-        down_at = catch_t - touch
+        down_at = catch_t - touch - SETTLE_MARGIN
 
         steps = [
             ('above the catch point',
-             lambda: self.move_to(x, y, track['top_z'] + ABOVE, yaw, self.free)),
+             lambda: self.move_to(x, y, above_z, yaw, self.free)),
             # Where the object will really be when the fingers meet it, read
             # now while there is time, so it does not delay the grip.
             ('measure the object',
@@ -597,7 +699,11 @@ class PickPlace(Node):
             ('down on time',
              lambda: self.move_to(
                  x, y, grasp_z, yaw, self.line, finish_at=down_at)),
-            ('measure', lambda: self.metrics.grasp(self.grasp_point())),
+            # Close at the planned moment, whenever the arm finished settling.
+            # If it settled late, close at once rather than fail.
+            ('wait for the object', lambda: self.wait_until(catch_t - touch) or True),
+            ('measure',
+             lambda: self.metrics.grasp(self.grasp_point(), self.sim_seconds() + touch)),
             ('close', lambda: self.grip(close_width)),
             ('check the grip', lambda: self.held(close_width)),
             ('attach',
@@ -605,16 +711,15 @@ class PickPlace(Node):
             # Held now: the others are obstacles where they are now, not swept.
             # The lift goes up and away from them quickly.
             ('obstacles now', self.obstacles_now),
-            ('lift',
-             lambda: self.move_to(x, y, track['top_z'] + ABOVE, yaw, self.line)),
-        ] + self.bin_steps(name, x, y, yaw, grasp_z - BELT_Z)
+        ] + self.bin_steps(name, x, y, yaw, grasp_z - BELT_Z, above_z)
         return self.run_steps(name, steps)
 
     def catch_one(self, track, catch_y, catch_t):
         """Catch one tracked object at its catch point and place it. Return the failure."""
         name = track['class']
-        x, y = self.predict(track, self.sim_seconds())
-        self.metrics.start(name, x, y)
+        now = self.sim_seconds()
+        x, y = self.predict(track, now)
+        self.metrics.start(name, x, y, now)
         self.metrics.goal(track['x'], catch_y)  # the gripper goes to the catch point
         failed = self.catch_and_place(track, catch_y, catch_t)
         self.metrics.finish(failed)

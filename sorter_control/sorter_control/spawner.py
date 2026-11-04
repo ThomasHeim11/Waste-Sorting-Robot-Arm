@@ -54,8 +54,8 @@ BELT_Z = 0.4
 OBJECTS = {
     'plastic': ('<box><size>0.06 0.06 0.06</size></box>',
                 0.06, 0.05, (3.0e-5, 3.0e-5, 3.0e-5), '0.1 0.3 0.9 1'),
-    'paper': ('<box><size>0.10 0.07 0.04</size></box>',
-              0.04, 0.03, (1.6e-5, 2.9e-5, 3.7e-5), '0.6 0.4 0.2 1'),
+    'cardboard': ('<box><size>0.10 0.07 0.04</size></box>',
+                  0.04, 0.03, (1.6e-5, 2.9e-5, 3.7e-5), '0.6 0.4 0.2 1'),
     'metal': ('<cylinder><radius>0.033</radius><length>0.12</length></cylinder>',
               0.12, 0.05, (7.4e-5, 7.4e-5, 2.7e-5), '0.6 0.6 0.6 1'),
     'glass': ('<cylinder><radius>0.035</radius><length>0.15</length></cylinder>',
@@ -67,7 +67,7 @@ OBJECTS = {
 AREA_X = (0.33, 0.47)
 
 # The row starts in the see zone, 0.80 m before the pick zone (y = -0.05).
-# Even at 0.1 m/s the arm then has 5.5 s, more than MIN_LEAD (5 s).
+# Even at 0.1 m/s the arm then has 8 s, more than MIN_LEAD (3.5 s).
 # New objects are spawned just inside the belt's upstream end (y = 1.25).
 START_Y = 0.75
 SPAWN_Y = 1.10
@@ -76,9 +76,9 @@ SPAWN_Y = 1.10
 # for one pick.
 GAP = 0.35
 
-# Paper lies along the belt, so its short side (7 cm) is across it, where
+# Cardboard lies along the belt, so its short side (7 cm) is across it, where
 # the gripper closes. The rest are square or round.
-ALONG_BELT_YAW = {'paper': math.pi / 2}
+ALONG_BELT_YAW = {'cardboard': math.pi / 2}
 
 # The belt's speed (m/s), through ros_gz_bridge.
 BELT_TOPIC = '/model/conveyor/link/base_link/track_cmd_vel'

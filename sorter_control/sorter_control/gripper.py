@@ -35,12 +35,13 @@ class Gripper:
             node, FollowJointTrajectory,
             '/gripper_controller/follow_joint_trajectory')
 
-    def set_gripper_width(self, width, duration=1.0):
+    def set_gripper_width(self, width, duration=1.0, wait=True):
         """
         Move the fingers so the gap between them is `width` metres.
 
         Waits until the motion is finished. If an object is in the way,
-        the fingers stop at the object and squeeze it.
+        the fingers stop at the object and squeeze it. With wait False it
+        returns once the goal is accepted, and the fingers keep moving.
 
         Parameters
         ----------
@@ -48,6 +49,8 @@ class Gripper:
             Gap between the fingers in metres, from 0 (closed) to 0.10.
         duration : float
             How long the motion takes, in seconds.
+        wait : bool
+            Wait until the motion is finished.
 
         Returns
         -------
@@ -76,6 +79,8 @@ class Gripper:
         if not handle.accepted:
             self.node.get_logger().error('Gripper goal was rejected.')
             return False
+        if not wait:
+            return True
         result = handle.get_result_async()
         rclpy.spin_until_future_complete(self.node, result)
         return result.result().result.error_code == 0
