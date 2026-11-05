@@ -64,7 +64,7 @@ stop() {
 # Prints one line per object as metrics.py writes its row (about one pick late).
 ROW_PY=$(cat <<'EOF'
 import csv, sys
-from sorter_control.metrics import COLUMNS
+from sorter_control.helpers.metrics import COLUMNS
 for row in csv.DictReader(sys.stdin, fieldnames=COLUMNS):
     if row["run"] == "run":
         continue  # the header

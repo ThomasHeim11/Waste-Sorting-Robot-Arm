@@ -89,7 +89,7 @@ def mm(a, b):
 class Metrics:
     """Collect one CSV row per pick and append it to the results file."""
 
-    def __init__(self, node, results, record, run, bins, bin_half, belt_z,
+    def __init__(self, clock, results, record, run, bins, bin_half, belt_z,
                  bin_top, belt_velocity):
         """
         Load the spawned objects and remember the run's settings.
@@ -97,7 +97,7 @@ class Metrics:
         belt_velocity is the belt's speed along y with its sign (m/s): how
         the objects on it move.
         """
-        self.node = node
+        self.clock = clock
         self.belt_velocity = belt_velocity
         self.contact_xy = None
         self.contact_time = None
@@ -117,7 +117,7 @@ class Metrics:
 
     def begin(self):
         """Mark the start of the run, for the first object's time."""
-        self.last_end = self.node.sim_now()
+        self.last_end = self.clock.now()
 
     def expect(self, contact_time):
         """
@@ -157,7 +157,7 @@ class Metrics:
             goal_x=round(x, 4), goal_y=round(y, 4))
         # The track's prediction, for the match: not a column, removed by identify().
         self.row['_predicted'] = (x, y, t)
-        self.start_time = self.node.sim_now()
+        self.start_time = self.clock.now()
 
     def identify(self, row, positions, stamp):
         """
@@ -208,7 +208,7 @@ class Metrics:
 
         The arm goes on at once.
         """
-        end = self.node.sim_now()
+        end = self.clock.now()
         if self.start_time is not None:
             elapsed = end - self.start_time
             self.row['cycle_time_s'] = round(elapsed.nanoseconds / 1e9, 2)
