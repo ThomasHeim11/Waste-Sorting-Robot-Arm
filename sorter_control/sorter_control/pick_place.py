@@ -16,6 +16,8 @@ Parameters:
     run (str): run label in the results file.
     results (str): results CSV, one row per object.
     record (str): the spawner's list of objects.
+    kp (float): the Kp the sim runs with, for the metric's grip lag.
+    update_rate (int): the controllers' update rate (Hz), for the metric's grip lag.
     belt_z, belt_end_y, bin_top, bin_half, bins.<class>: the cell's layout (config/cell.yaml).
     The tuning values, with defaults: see __init__.
 """
@@ -61,6 +63,9 @@ class PickPlace(Node):
         self.declare_parameter('run', '')
         self.declare_parameter('results', '~/.ros/sorter_results.csv')
         self.declare_parameter('record', '~/.ros/sorter_objects.json')
+        # How Gazebo moves the fingers (sim.launch.xml and controllers.yaml), for the metric.
+        kp = self.declare_parameter('kp', 0.1).value
+        update_rate = self.declare_parameter('update_rate', 100).value
 
         # The cell's layout, from config/cell.yaml. No defaults: one place for all nodes.
         self.belt_z = self.declare_parameter('belt_z', Parameter.Type.DOUBLE).value
@@ -92,7 +97,8 @@ class PickPlace(Node):
 
         # The helpers.
         self.sim_clock = SimClock(self)
-        self.gripper = Gripper(self, self.sim_clock, self.close_time, self.squeeze)
+        self.gripper = Gripper(self, self.sim_clock, self.close_time, self.squeeze,
+                               kp, update_rate)
         self.arm = Arm(self, self.sim_clock, wait)
         # The planning scene is MoveIt's model of the world that every move avoids.
         # The belt and bins go in now; the objects are added per catch.
@@ -233,6 +239,8 @@ class PickPlace(Node):
         # Be down that much before the object's centre arrives, and settle_margin earlier still.
         touch = (MAX_WIDTH - width) / (MAX_WIDTH - close_width) * self.close_time
         down_at = catch_t - touch - self.settle_margin
+        # The real fingers touch this much later than the command. Only the metric uses it.
+        grip_lag = self.gripper.lag(width, close_width)
 
         # Each step: its name for the log, and the function that does it. They run in order.
         steps = [
@@ -244,13 +252,13 @@ class PickPlace(Node):
             ('down on time',
              lambda: self.arm.move_to(
                  x, y, grasp_z, yaw, self.arm.line, finish_at=down_at)),
-            # Close at the planned moment, earlier by the grip lag. Late: close at once.
+            # Close at the planned moment. Late: close at once.
             ('wait for the object',
-             lambda: self.sim_clock.wait_until(catch_t - touch - self.grip_lag) or True),
+             lambda: self.sim_clock.wait_until(catch_t - touch) or True),
             # The grip error: the gripper against the object's centre when the fingers touch it.
             ('measure',
              lambda: self.metrics.grasp(self.arm.grasp_point(),
-                                        self.sim_clock.seconds() + touch + self.grip_lag)),
+                                        self.sim_clock.seconds() + touch + grip_lag)),
             ('close', lambda: self.gripper.grip(close_width)),
             ('check the grip', lambda: self.gripper.held(close_width)),
             # MoveIt now carries the object with the gripper, so moves keep it clear of things.
@@ -287,7 +295,6 @@ class PickPlace(Node):
         """
         # A stopped run may have left the gripper closed.
         self.gripper.grip(MAX_WIDTH)
-        self.grip_lag = self.gripper.calibrate()
 
         # MoveIt may still be connecting: retry the first move for up to 10 s.
         for _ in range(10):

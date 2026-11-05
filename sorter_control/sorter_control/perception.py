@@ -25,7 +25,8 @@ Publishes:
         frame.
 
 ROS parameters:
-    belt_row_min, belt_row_max (int): the image rows that show the belt.
+    belt_row_min, belt_row_max (float): the image rows that show the belt,
+        as a share of the image height from the top.
     belt_z (float): height of the belt surface (m, config/cell.yaml).
 """
 
@@ -67,8 +68,9 @@ SIZES = {
 }
 SIZE_TOLERANCE = 0.02
 
-# Blobs smaller than this (in pixels) are noise, not objects.
+# Blobs smaller than this (pixels, in an image MIN_AREA_ROWS high) are noise, not objects.
 MIN_AREA = 200
+MIN_AREA_ROWS = 480
 
 # Pixels within this distance (m) of the object's nearest point count as
 # its top surface. The rest of the outline is its side.
@@ -82,10 +84,11 @@ class Perception(Node):
         """Declare the parameters and set up the topics and TF."""
         super().__init__('perception')
 
-        # The image rows that show the belt. The rest (bins, floor, torso)
+        # The image rows that show the belt, as a share of the image height,
+        # so they hold at any image size. The rest (bins, floor, torso)
         # is ignored, because the bins have the same colours as the objects.
-        self.declare_parameter('belt_row_min', 150)
-        self.declare_parameter('belt_row_max', 330)
+        self.declare_parameter('belt_row_min', 0.3125)
+        self.declare_parameter('belt_row_max', 0.6875)
         # Height of the belt surface in the world frame (m).
         self.declare_parameter('belt_z', Parameter.Type.DOUBLE)  # config/cell.yaml
 
@@ -258,8 +261,11 @@ class Perception(Node):
             return
 
         # A mask that is white on the belt rows and black everywhere else.
-        row_min = self.get_parameter('belt_row_min').value
-        row_max = self.get_parameter('belt_row_max').value
+        rows = frame.shape[0]
+        row_min = int(self.get_parameter('belt_row_min').value * rows)
+        row_max = int(self.get_parameter('belt_row_max').value * rows)
+        # An object's area in pixels grows with the square of the image size.
+        min_area = MIN_AREA * (rows / MIN_AREA_ROWS) ** 2
         belt = np.zeros(frame.shape[:2], np.uint8)
         belt[row_min:row_max, :] = 255
 
@@ -283,7 +289,7 @@ class Perception(Node):
 
             for contour in contours:
                 area = cv2.contourArea(contour)
-                if area < MIN_AREA:
+                if area < min_area:
                     continue
 
                 # The object's top: its outline and distance from the camera.

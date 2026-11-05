@@ -1,5 +1,5 @@
 """
-Open and close the own two-finger parallel gripper, check the grip and measure its lag.
+Open and close the own two-finger parallel gripper, check the grip and work out its lag.
 
 Each finger's joint position is its distance from the centre of the
 gripper, so a gap of `width` metres means both fingers at width / 2.
@@ -13,11 +13,9 @@ import sys
 
 from builtin_interfaces.msg import Duration
 from control_msgs.action import FollowJointTrajectory
-from control_msgs.msg import JointTrajectoryControllerState
 import rclpy
 from rclpy.action import ActionClient
 from rclpy.node import Node
-from rclpy.time import Time
 from rclpy.utilities import remove_ros_args
 from rclpy.wait_for_message import wait_for_message
 from sensor_msgs.msg import JointState
@@ -29,31 +27,20 @@ FINGER_JOINTS = ['left_finger_joint', 'right_finger_joint']
 MAX_WIDTH = 0.10
 
 
-def passes(log, i, width):
-    """Return the sim time column i of the finger log passes below width, between two readings."""
-    # Find the two readings on each side of width, and interpolate between them.
-    for p, q in zip(log, log[1:]):
-        if q[i] <= width < p[i]:
-            return p[0] + (q[0] - p[0]) * (p[i] - width) / (p[i] - q[i])
-
-
 class Gripper:
     """Send width commands to the gripper controller, and check what the fingers do."""
 
-    def __init__(self, node, clock=None, close_time=1.0, squeeze=0.0):
+    def __init__(self, node, clock=None, close_time=1.0, squeeze=0.0, kp=None, update_rate=None):
         """Create the action client. The terminal tool (main) only needs the node."""
         self.node = node
         self.clock = clock
         self.close_time = close_time
         self.squeeze = squeeze
+        self.kp = kp
+        self.update_rate = update_rate
         self.client = ActionClient(
             node, FollowJointTrajectory,
             '/gripper_controller/follow_joint_trajectory')
-
-        # The commanded and real finger gap while calibrate() closes.
-        self.finger_log = None
-        node.create_subscription(JointTrajectoryControllerState,
-                                 '/gripper_controller/controller_state', self.on_fingers, 100)
 
     def set_gripper_width(self, width, duration=1.0, wait=True):
         """
@@ -121,32 +108,22 @@ class Gripper:
         self.clock.wait_until(self.clock.seconds() + self.close_time / 2)
         return True
 
-    def on_fingers(self, msg):
-        """Log the commanded and real finger gap with their sim time, during calibrate()."""
-        if self.finger_log is not None:
-            t = Time.from_msg(msg.header.stamp).nanoseconds / 1e9
-            # The gap is the two fingers' distances from the centre added up.
-            self.finger_log.append(
-                (t, sum(msg.reference.positions), sum(msg.feedback.positions)))
-
-    def calibrate(self):
+    def lag(self, width, close_width):
         """
-        Measure how far the real fingers trail a close command (s): the grip lag.
+        Return how far the real fingers trail the command at `width` (s): the grip lag.
 
-        Closes in the air. The lag: from the command passing `width` to the real gap passing it.
+        Follows Gazebo's rule step by step: each control step, the gap covers a share Kp
+        of the error left. The command moves at a steady speed down to close_width.
         """
-        # As if gripping a 60 mm object: close to 50 mm.
-        width = MAX_WIDTH / 2 + self.squeeze
-        self.finger_log = []
-        self.grip(width - self.squeeze)
-        # The real fingers pass width after the command ends: let them settle first.
-        self.clock.wait_until(self.clock.seconds() + self.close_time)
-        self.grip(MAX_WIDTH)
-        log, self.finger_log = self.finger_log, None
-        # Column 1 is the command, column 2 the real fingers.
-        command, real = (passes(log, i, width) for i in (1, 2))
-        self.node.get_logger().info(f'grip lag {(real - command) * 1000:.0f} ms')
-        return real - command
+        step = 1 / self.update_rate
+        speed = (MAX_WIDTH - close_width) / self.close_time
+        gap, t = MAX_WIDTH, 0.0
+        while gap > width:
+            t += step
+            before = gap
+            gap += self.kp * (max(MAX_WIDTH - speed * t, close_width) - gap)
+        # When the gap passed width, between the last two steps, minus when the command did.
+        return t - step + step * (before - width) / (before - gap) - (MAX_WIDTH - width) / speed
 
     def held(self, close_width):
         """

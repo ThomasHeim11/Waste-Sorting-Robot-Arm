@@ -12,6 +12,9 @@ cell, the robot spawned into it, its controllers, and RViz.-->
     description="Kp of Gazebo's joint position control (joint speed = kp × error × update_rate)"/>
 <arg name="in_position" default="true"
     description="true: a move is done when the arm is still and at the goal; false: when the plan's time is up"/>
+<arg name="camera_rate" default="10" description="Camera frame rate (Hz)"/>
+<arg name="camera_width" default="640" description="Camera image width (pixels)"/>
+<arg name="camera_height" default="480" description="Camera image height (pixels)"/>
 
 <!--Paths resolved from the installed packages. The robot lives in
 sorter_description, everything else in sorter_bringup.-->
@@ -39,7 +42,7 @@ The controllers file is passed in here, so the robot description does not
 depend on the bringup package.-->
 <node pkg="robot_state_publisher" exec="robot_state_publisher">
     <param name="robot_description"
-        value="$(command 'xacro $(var xacro_path) controllers_file:=$(var controllers_path) in_position_file:=$(var in_position_path) kp:=$(var kp)')"
+        value="$(command 'xacro $(var xacro_path) controllers_file:=$(var controllers_path) in_position_file:=$(var in_position_path) kp:=$(var kp) camera_rate:=$(var camera_rate) camera_width:=$(var camera_width) camera_height:=$(var camera_height)')"
         type="str"/>
     <param name="use_sim_time" value="true"/>
 </node>

@@ -9,6 +9,9 @@
 # Examples:
 #   scripts/run_series.sh base
 #   scripts/run_series.sh inpos_off in_position:=false
+#   scripts/run_series.sh kp05 kp:=0.5                         # write Kp with a decimal point
+#   scripts/run_series.sh fps5 camera_rate:=5
+#   scripts/run_series.sh res1280 camera_width:=1280 camera_height:=960
 #   SEEDS="1" SPEEDS="0.1" scripts/run_series.sh test        # one short run
 #   GUI=1 scripts/run_series.sh base                           # with the Gazebo window
 #   SECONDS_APART=5 OBJECTS=10 SPEEDS="0.05" scripts/run_series.sh close5s   # closer objects
@@ -24,6 +27,12 @@ GUI=${GUI:-0}       # 1: open the Gazebo window too (for watching; costs CPU)
 SECONDS_APART=${SECONDS_APART:-7}   # time between objects at every speed (s)
 OBJECTS=${OBJECTS:-10}              # objects per run
 RUN_TIMEOUT=600     # stop a run that hangs (s)
+
+# pick_place needs the sim's Kp for the metric's grip lag.
+KP_ARG=""
+for arg in "$@"; do
+    [[ $arg == kp:=* ]] && KP_ARG=$arg
+done
 
 WS=~/Documents/ACIT4820/Assignments/ros2_ws
 OUT=~/.ros/series
@@ -142,7 +151,7 @@ for speed in $SPEEDS; do
         # The launch ends by itself when pick_place ends.
         RUN_PID=$(start "$LOGS/$run.log" timeout -s INT "$RUN_TIMEOUT" \
             ros2 launch sorter_bringup run.launch.xml belt_speed:="$speed" gap:="$gap" \
-            seed:="$seed" count:="$OBJECTS" run:="$run" results:="$partial")
+            seed:="$seed" count:="$OBJECTS" run:="$run" results:="$partial" $KP_ARG)
         # Poll, not wait: Ctrl+C then stops the script at once.
         while kill -0 "$RUN_PID" 2> /dev/null; do
             sleep 1
