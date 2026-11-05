@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Run one experiment setting over all belt speeds and seeds, headless.
 #
-# Starts the sim and perception once. Then per speed and seed: spawner, tracker, pick_place.
+# Starts sim.launch.xml once. Then one run.launch.xml per speed and seed.
 # The gap between objects is speed x 7 s, so every speed gets the same time per object.
 #
 # Usage:
@@ -10,7 +10,6 @@
 #   scripts/run_series.sh base
 #   scripts/run_series.sh inpos_off in_position:=false
 #   SEEDS="1" SPEEDS="0.1" scripts/run_series.sh test        # one short run
-#   PICK_PARAMS="-p some_param:=false" scripts/run_series.sh some_try
 #   GUI=1 scripts/run_series.sh base                           # with the Gazebo window
 #   SECONDS_APART=5 OBJECTS=10 SPEEDS="0.05" scripts/run_series.sh close5s   # closer objects
 #
@@ -21,7 +20,6 @@ SETTING=${1:?usage: run_series.sh <setting> [sim launch args...]}
 shift
 SPEEDS=${SPEEDS:-"0.05 0.1 0.15 0.2 0.25 0.3"}
 SEEDS=${SEEDS:-"1 2 3"}
-PICK_PARAMS=${PICK_PARAMS:-""}
 GUI=${GUI:-0}       # 1: open the Gazebo window too (for watching; costs CPU)
 SECONDS_APART=${SECONDS_APART:-7}   # time between objects at every speed (s)
 OBJECTS=${OBJECTS:-10}              # objects per run
@@ -41,7 +39,7 @@ if pgrep -f "gz sim" > /dev/null; then
     exit 1
 fi
 
-# Each node in its own process group, so one kill stops it and its children.
+# Each launch in its own process group, so one kill stops it and its children.
 start() {
     local log=$1; shift
     setsid "$@" > "$log" 2>&1 &
@@ -83,7 +81,8 @@ EOF
 watch_run() {
     setsid bash -c '
         tail -F "$1" 2> /dev/null | grep --line-buffered -E \
-            "grip lag|finger gap|in its bin|missed|too close|failed|ERROR" | sed -u "s/.*\]: /    /" &
+            "grip lag|finger gap|in its bin|missed|too close|failed|ERROR" \
+            | grep --line-buffered -v "process has died" | sed -u "s/.*\]: /    /" &
         tail -F "$2" 2> /dev/null | python3 -u -c "$3"
     ' _ "$1" "$2" "$ROW_PY" &
     WATCH_PID=$!
@@ -102,9 +101,10 @@ EOF
 }
 
 SIM_PID=""
-PERCEPTION_PID=""
+RUN_PID=""
+WATCH_PID=""
 cleanup() {
-    stop $PERCEPTION_PID $SIM_PID
+    stop $WATCH_PID $RUN_PID $SIM_PID
 }
 trap cleanup EXIT
 trap 'exit 130' INT TERM
@@ -119,7 +119,6 @@ for _ in $(seq 60); do
     timeout 3 ros2 topic echo --once /gripper_controller/controller_state > /dev/null 2>&1 && break
     sleep 2
 done
-PERCEPTION_PID=$(start "$LOGS/${SETTING}_perception.log" ros2 run sorter_control perception)
 sleep 5
 
 total=$(( $(wc -w <<< "$SPEEDS") * $(wc -w <<< "$SEEDS") ))
@@ -135,29 +134,23 @@ for speed in $SPEEDS; do
             continue
         fi
 
-        # The spawner writes the stream first, then keeps spawning; wait for the write.
-        spawner_log="$LOGS/${run}_spawner.log"
-        SPAWNER_PID=$(start "$spawner_log" \
-            ros2 run sorter_control spawner --ros-args -p gap:="$gap" -p seed:="$seed" \
-            -p count:="$OBJECTS")
-        for _ in $(seq 60); do
-            grep -q "stream:" "$spawner_log" 2> /dev/null && break
-            sleep 1
-        done
-        TRACKER_PID=$(start "$LOGS/${run}_tracker.log" ros2 run sorter_control tracker)
-        sleep 2
-
         # Results go to a temporary file; it is kept only if the run finished.
         partial="$OUT/.$run.csv"
         rm -f "$partial"
         echo "[$n/$total] $run"
-        watch_run "$LOGS/${run}_pick_place.log" "$partial"
-        # shellcheck disable=SC2086  # PICK_PARAMS holds several words on purpose
-        timeout -s INT "$RUN_TIMEOUT" ros2 run sorter_control pick_place --ros-args \
-            -p belt_speed:="$speed" -p results:="$partial" -p run:="$run" $PICK_PARAMS \
-            > "$LOGS/${run}_pick_place.log" 2>&1
+        watch_run "$LOGS/$run.log" "$partial"
+        # The launch ends by itself when pick_place ends.
+        RUN_PID=$(start "$LOGS/$run.log" timeout -s INT "$RUN_TIMEOUT" \
+            ros2 launch sorter_bringup run.launch.xml belt_speed:="$speed" gap:="$gap" \
+            seed:="$seed" count:="$OBJECTS" run:="$run" results:="$partial")
+        # Poll, not wait: Ctrl+C then stops the script at once.
+        while kill -0 "$RUN_PID" 2> /dev/null; do
+            sleep 1
+        done
+        RUN_PID=""
         sleep 1  # let the last rows print
-        stop "$WATCH_PID" "$TRACKER_PID" "$SPAWNER_PID"
+        stop "$WATCH_PID"
+        WATCH_PID=""
         [ -f "$partial" ] && summarize "$partial"
 
         # pick_place ends with a harmless segfault, so count the rows instead of the exit code.
@@ -168,7 +161,7 @@ for speed in $SPEEDS; do
             echo "[$n/$total] $run: $rows rows"
         else
             mv "$partial" "$OUT/${run}_incomplete.csv" 2> /dev/null
-            echo "[$n/$total] $run: INCOMPLETE ($rows of $OBJECTS rows), see $LOGS/${run}_pick_place.log"
+            echo "[$n/$total] $run: INCOMPLETE ($rows of $OBJECTS rows), see $LOGS/$run.log"
         fi
     done
 done

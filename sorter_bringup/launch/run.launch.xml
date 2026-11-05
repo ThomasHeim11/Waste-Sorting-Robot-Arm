@@ -1,0 +1,38 @@
+<?xml version="1.0"?>
+
+<!--One sorting run: the object stream, the tracker and the arm.
+Needs sim.launch.xml running. Ends when pick_place ends.-->
+
+<launch>
+<arg name="belt_speed" default="0.1" description="Belt speed (m/s)"/>
+<arg name="gap" default="0.7" description="Distance between objects (m)"/>
+<arg name="seed" default="1" description="Random seed for the objects"/>
+<arg name="count" default="10" description="Objects in the run"/>
+<arg name="run" default="manual" description="Label in the results file"/>
+<arg name="results" default="$(env HOME)/.ros/sorter_results.csv"
+    description="Results CSV"/>
+
+<let name="cell" value="$(find-pkg-share sorter_bringup)/config/cell.yaml"/>
+
+<node pkg="sorter_control" exec="spawner" output="screen">
+    <param from="$(var cell)"/>
+    <param name="gap" value="$(var gap)"/>
+    <param name="seed" value="$(var seed)"/>
+    <param name="count" value="$(var count)"/>
+</node>
+
+<node pkg="sorter_control" exec="tracker" output="screen">
+    <param from="$(var cell)"/>
+</node>
+
+<!--Started later: the spawner must have written its list of objects first.
+When pick_place ends, the whole run shuts down.-->
+<timer period="5.0">
+    <node pkg="sorter_control" exec="pick_place" output="screen" on_exit="shutdown">
+        <param from="$(var cell)"/>
+        <param name="belt_speed" value="$(var belt_speed)"/>
+        <param name="run" value="$(var run)"/>
+        <param name="results" value="$(var results)"/>
+    </node>
+</timer>
+</launch>

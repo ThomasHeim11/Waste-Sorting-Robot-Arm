@@ -26,7 +26,7 @@ Publishes:
 
 ROS parameters:
     belt_row_min, belt_row_max (int): the image rows that show the belt.
-    belt_z (float): height of the belt surface in the world frame (m).
+    belt_z (float): height of the belt surface (m, config/cell.yaml).
 """
 
 import math
@@ -40,6 +40,7 @@ import numpy as np
 import rclpy
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
+from rclpy.parameter import Parameter
 from rclpy.time import Time
 from sensor_msgs.msg import CameraInfo, Image
 from tf2_geometry_msgs import do_transform_point
@@ -86,7 +87,7 @@ class Perception(Node):
         self.declare_parameter('belt_row_min', 150)
         self.declare_parameter('belt_row_max', 330)
         # Height of the belt surface in the world frame (m).
-        self.declare_parameter('belt_z', 0.4)
+        self.declare_parameter('belt_z', Parameter.Type.DOUBLE)  # config/cell.yaml
 
         self.bridge = CvBridge()
 

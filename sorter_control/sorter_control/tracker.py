@@ -15,6 +15,9 @@ Publishes:
     /tracks (vision_msgs/Detection3DArray): one detection per tracked object.
         id: the track's number. header.stamp: when it was last seen.
         bbox: where it was last seen, and its size.
+
+ROS parameters:
+    belt_end_y (float): the belt's downstream end (m, config/cell.yaml).
 """
 
 import math
@@ -33,9 +36,6 @@ TRACK_GATE = 0.04
 # Detections closer to the image's downstream edge may be cut off (m).
 # Glass's top leaves the view at y +0.37; plus half its size: +0.42.
 EDGE_Y = 0.42
-
-# Tracks predicted past the belt's downstream end are forgotten (m).
-BELT_END_Y = -1.25
 
 # A track predicted in the view but not seen for this long is hidden (s).
 # Objects in view are seen ~10 times a second, unless the arm covers them.
@@ -60,6 +60,9 @@ class Tracker(Node):
         """Subscribe to the detections and the belt's speed."""
         super().__init__('tracker', parameter_overrides=[
             Parameter('use_sim_time', value=True)])
+
+        # The belt's downstream end (m, config/cell.yaml): tracks past it are forgotten.
+        self.belt_end_y = self.declare_parameter('belt_end_y', Parameter.Type.DOUBLE).value
 
         # The belt's velocity along y (m/s), with its sign.
         self.belt_velocity = 0.0
@@ -112,7 +115,7 @@ class Tracker(Node):
         An object the arm covers for a moment keeps its track and id.
         """
         y = self.predict(track, now)[1]
-        return y < BELT_END_Y or self.unseen(track, now) > FORGET_AFTER
+        return y < self.belt_end_y or self.unseen(track, now) > FORGET_AFTER
 
     def match(self, det):
         """

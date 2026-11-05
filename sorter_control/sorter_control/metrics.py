@@ -8,7 +8,7 @@ move with the belt. The gripper's actual position comes from MoveIt's
 robot state.
 
 Columns:
-    run, speed: the run's label and MoveIt speed scaling.
+    run: the run's label.
     belt_speed: the belt's speed (m/s).
     object, true_class, predicted_class: the object and its two classes.
     start_x, start_y: where the object really was at the Gazebo read in its pick (m).
@@ -40,14 +40,11 @@ import re
 import subprocess
 import time
 
-# Half the width of a bin (m).
-BIN_HALF = 0.12
-
 # Gazebo's pose of every model, read with the gz tool (see gazebo_positions).
 POSE_TOPIC = '/world/sorting/pose/info'
 
 COLUMNS = [
-    'run', 'speed', 'belt_speed', 'object', 'true_class', 'predicted_class',
+    'run', 'belt_speed', 'object', 'true_class', 'predicted_class',
     'start_x', 'start_y', 'detect_error_mm',
     'goal_x', 'goal_y', 'actual_x', 'actual_y',
     'tracking_error_mm', 'grip_error_mm',
@@ -92,7 +89,7 @@ def mm(a, b):
 class Metrics:
     """Collect one CSV row per pick and append it to the results file."""
 
-    def __init__(self, node, results, record, run, speed, bins, belt_z,
+    def __init__(self, node, results, record, run, bins, bin_half, belt_z,
                  bin_top, belt_velocity):
         """
         Load the spawned objects and remember the run's settings.
@@ -106,8 +103,8 @@ class Metrics:
         self.contact_time = None
         self.results = os.path.expanduser(results)
         self.run = run
-        self.speed = speed
         self.bins = bins
+        self.bin_half = bin_half
         self.belt_z = belt_z
         self.bin_top = bin_top
         with open(os.path.expanduser(record)) as f:
@@ -156,7 +153,7 @@ class Metrics:
         """
         self.row = dict.fromkeys(COLUMNS, '')
         self.row.update(
-            run=self.run, speed=self.speed,
+            run=self.run,
             belt_speed=abs(self.belt_velocity), predicted_class=predicted,
             goal_x=round(x, 4), goal_y=round(y, 4))
         # The track's prediction, for the match: not a column, removed by identify().
@@ -276,7 +273,7 @@ class Metrics:
                 continue
             self.row = dict.fromkeys(COLUMNS, '')
             self.row.update(
-                run=self.run, speed=self.speed,
+                run=self.run,
                 belt_speed=abs(self.belt_velocity), object=obj['name'],
                 true_class=obj['class'],
                 start_x=round(obj['x'], 4), start_y=round(obj['y'], 4))
@@ -287,7 +284,7 @@ class Metrics:
     def place(self, x, y, z):
         """Return the bin a point is in, or belt or floor."""
         for name, (bx, by) in self.bins.items():
-            if (abs(x - bx) < BIN_HALF and abs(y - by) < BIN_HALF
+            if (abs(x - bx) < self.bin_half and abs(y - by) < self.bin_half
                     and z < self.bin_top):
                 return name
         return 'belt' if z > self.belt_z - 0.01 else 'floor'

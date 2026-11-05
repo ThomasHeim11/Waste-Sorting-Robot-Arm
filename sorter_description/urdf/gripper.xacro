@@ -17,6 +17,9 @@ maps directly to the joint positions: width = 2 x finger position.-->
   <xacro:property name="finger_z" value="0.08"/>
   <xacro:property name="finger_mass" value="0.05"/>
 
+  <!--The grasp point sits this far above the fingertips (m).-->
+  <xacro:property name="grasp_above_tips" value="0.02"/>
+
   <!--Each finger is used from 0 (closed) to 0.05 m, so the gap between
   the fingers goes from 0 to 10 cm. The joint limits are 5 mm wider than
   that on both sides: in Gazebo, a finger that rests against a limit
@@ -97,12 +100,21 @@ maps directly to the joint positions: width = 2 x finger position.-->
     <xacro:finger prefix="${prefix}" name="right" side="-1"/>
 
     <!--The point the arm aims at when grasping: centred between the
-    fingers, 2 cm above the fingertips.-->
+    fingers, grasp_above_tips above the fingertips.-->
     <link name="${prefix}grasp_point"/>
     <joint name="${prefix}grasp_point_joint" type="fixed">
       <parent link="${prefix}gripper_base"/>
       <child link="${prefix}grasp_point"/>
-      <origin xyz="0 0 ${base_z + finger_z - 0.02}"/>
+      <origin xyz="0 0 ${base_z + finger_z - grasp_above_tips}"/>
+    </joint>
+
+    <!--The fingertips' height, centred between the fingers. pick_place reads
+    the grasp point's height above it.-->
+    <link name="${prefix}fingertips"/>
+    <joint name="${prefix}fingertips_joint" type="fixed">
+      <parent link="${prefix}gripper_base"/>
+      <child link="${prefix}fingertips"/>
+      <origin xyz="0 0 ${base_z + finger_z}"/>
     </joint>
 
   </xacro:macro>

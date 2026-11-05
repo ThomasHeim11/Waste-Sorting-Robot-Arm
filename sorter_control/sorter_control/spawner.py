@@ -31,6 +31,7 @@ ROS parameters:
     count (int): number of objects in the stream.
     gap (float): distance between objects along the belt (m).
     record (str): file the stream is written to (JSON).
+    belt_z (float): height of the belt surface (m, config/cell.yaml).
 """
 
 import json
@@ -45,9 +46,6 @@ from rclpy.parameter import Parameter
 from ros_gz_interfaces.msg import Entity
 from ros_gz_interfaces.srv import DeleteEntity, SpawnEntity
 from std_msgs.msg import Float64
-
-# Height of the belt surface in the world frame (m).
-BELT_Z = 0.4
 
 # Per class: geometry (SDF), height (m), mass (kg), inertia (ixx, iyy,
 # izz) and colour (RGBA). The same objects as the bins' colours.
@@ -112,6 +110,8 @@ class Spawner(Node):
         """Declare the parameters and connect to Gazebo's services."""
         super().__init__('spawner', parameter_overrides=[
             Parameter('use_sim_time', value=True)])
+        # Height of the belt surface (m, config/cell.yaml).
+        self.belt_z = self.declare_parameter('belt_z', Parameter.Type.DOUBLE).value
         self.declare_parameter('seed', 0)
         self.declare_parameter('count', 10)
         self.declare_parameter('gap', GAP)
@@ -212,7 +212,7 @@ class Spawner(Node):
         pose = request.entity_factory.pose
         pose.position.x = x
         pose.position.y = y
-        pose.position.z = BELT_Z + height / 2 + 0.002
+        pose.position.z = self.belt_z + height / 2 + 0.002
         pose.orientation.z = math.sin(yaw / 2)
         pose.orientation.w = math.cos(yaw / 2)
         return self.call(self.spawn_client, request)

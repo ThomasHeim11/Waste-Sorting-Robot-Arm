@@ -1,0 +1,13 @@
+# The sorting cell's layout, as built in sorting.world (m, world frame).
+# Read by pick_place, tracker, spawner and perception.
+/**:
+  ros__parameters:
+    belt_z: 0.4          # belt surface height
+    belt_end_y: -1.25    # the belt's downstream end
+    bin_top: 0.4         # top of the bin walls (level with the belt)
+    bin_half: 0.12       # half a bin's inner width
+    bins:                # bin centres (x, y) per class
+      plastic: [0.7, -1.075]
+      cardboard: [0.7, -0.825]
+      metal: [0.7, -0.575]
+      glass: [0.7, -0.325]

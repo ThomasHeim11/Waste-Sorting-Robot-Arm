@@ -78,4 +78,9 @@ set_parameter puts every node in the group on Gazebo's clock.-->
     <include file="$(find-pkg-share sorter_moveit_config)/launch/moveit_rviz.launch.py"
              if="$(var rviz)"/>
 </group>
+
+<!--Finds the objects in the camera image. The belt's height comes from cell.yaml.-->
+<node pkg="sorter_control" exec="perception" output="screen">
+    <param from="$(var bringup_share)/config/cell.yaml"/>
+</node>
 </launch>
