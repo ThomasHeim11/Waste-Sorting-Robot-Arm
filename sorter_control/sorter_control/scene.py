@@ -96,7 +96,6 @@ class Scene:
         with self.monitor.read_write() as scene:
             scene.process_attached_collision_object(held)
             scene.current_state.update()
-        return True
 
     def detach(self):
         """Detach the released object and remove it from the scene."""
@@ -112,4 +111,3 @@ class Scene:
             scene.process_attached_collision_object(held)
             scene.apply_collision_object(gone)
             scene.current_state.update()
-        return True

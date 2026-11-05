@@ -228,7 +228,6 @@ class PickPlace(Node):
         """Make the other objects obstacles where they are now, for the moves while holding."""
         now = self.sim_seconds()
         self.avoid_tracks(self.others, now, now)
-        return True
 
     def wait_until_still(self, timeout=0.5):
         """
@@ -247,14 +246,14 @@ class PickPlace(Node):
             if arm and max(arm) < 0.01:
                 return
 
-    def execute(self, params, finish_at=None, tries=3):
+    def execute(self, params, finish_at=None):
         """
         Plan to the set goal and run it. Return True on success.
 
         With finish_at (sim time, s), the move starts late enough to end then.
         """
         self.wait_until_still()
-        plan = self.plan(params, tries)
+        plan = self.plan(params)
         if plan is None:
             return False
         # Timed move: wait, then start so the move ends at finish_at.
@@ -269,13 +268,13 @@ class PickPlace(Node):
             return False
         return True
 
-    def plan(self, params, tries=3):
+    def plan(self, params):
         """
         Plan from the set start to the set goal. Return the plan, or None.
 
         A failed plan is tried again: OMPL searches at random, so the next try can succeed.
         """
-        for _ in range(tries):
+        for _ in range(3):
             plan = self.arm.plan(single_plan_parameters=params)
             if plan:
                 return plan
@@ -332,8 +331,9 @@ class PickPlace(Node):
     def move_wait(self):
         """Move to the waiting pose over the start of the pick zone, unless already there."""
         if self.gripper_xy == self.wait[:2] and self.gripper_yaw == 0.0:
-            return True
-        return self.move_to(*self.wait, 0.0, self.free)
+            return
+        if not self.move_to(*self.wait, 0.0, self.free):
+            self.get_logger().warning('Could not reach the waiting pose; trying again.')
 
     def ik_state(self, x, y, z, yaw):
         """
@@ -539,7 +539,7 @@ class PickPlace(Node):
         self.metrics.finish(reason)
         self.get_logger().warning(f"{track['class']}: {reason}.")
 
-    def can_grip(self, track, catch_y, catch_t, others):
+    def can_grip(self, track, catch_y, catch_t):
         """
         Return True if the arm can grip the object without hitting another one.
 
@@ -557,7 +557,7 @@ class PickPlace(Node):
         # The others as boxes over the whole time near the belt.
         # The boxes stay in the scene, so the catch's moves avoid them too.
         self.avoid_tracks(
-            others, catch_t - self.close_time - self.down_time - self.settle_margin,
+            self.others, catch_t - self.close_time - self.down_time - self.settle_margin,
             catch_t + self.close_time + self.lift_time)
         # Ask MoveIt if the robot in that state would touch anything in the scene.
         with self.moveit.get_planning_scene_monitor().read_only() as scene:
@@ -586,7 +586,8 @@ class PickPlace(Node):
         """Run the steps in order. Return the first that failed, or None."""
         for step, move in steps:
             self.get_logger().info(f'{name}: {step}')
-            if not move():
+            # Only False is a failure: a step that returns nothing just ran.
+            if move() is False:
                 return step
         return None
 
@@ -744,19 +745,16 @@ class PickPlace(Node):
         self.metrics.begin()
         self.set_belt(self.belt_speed)
 
-        # For the idle timeout: when a new object was last seen.
-        last_new = self.sim_seconds()
-        seen = set()
+        # For the idle timeout: when there was last something to catch.
+        last_seen = self.sim_seconds()
         total = len(self.metrics.truth)
         while rclpy.ok() and len(self.done) < total:
             if not self.read_tracks():
                 self.get_logger().error('No tracks. Is the tracker running?')
                 break
             now = self.sim_seconds()
-            ids = {t['id'] for t in self.tracks}
-            if ids - seen:
-                last_new = now
-            seen |= ids
+            if self.tracks:
+                last_seen = now
 
             # Objects let past are gone once they are off the belt.
             self.passing = [t for t in self.passing
@@ -771,9 +769,8 @@ class PickPlace(Node):
 
             if not self.tracks:
                 # Nothing to catch now: wait over the start of the pick zone.
-                if not self.move_wait():
-                    self.get_logger().warning('Could not reach the waiting pose; trying again.')
-                if now - last_new > self.idle_timeout:
+                self.move_wait()
+                if now - last_seen > self.idle_timeout:
                     self.get_logger().warning('Nothing new on the belt.')
                     break
                 continue
@@ -782,20 +779,18 @@ class PickPlace(Node):
             chosen = None
             for track in sorted(self.tracks, key=lambda t: self.predict(t, now)[1]):
                 catch_y, catch_t = self.catch_point(track, now)
-                others = [t for t in self.tracks if t is not track] + self.passing
-                if self.can_grip(track, catch_y, catch_t, others):
+                self.others = [t for t in self.tracks if t is not track] + self.passing
+                if self.can_grip(track, catch_y, catch_t):
                     chosen = (track, catch_y, catch_t)
                     break
                 self.blocked.add(track['id'])
 
             # All blocked now: wait, then look again.
             if chosen is None:
-                if not self.move_wait():
-                    self.get_logger().warning('Could not reach the waiting pose; trying again.')
+                self.move_wait()
                 continue
 
             track, catch_y, catch_t = chosen
-            self.others = [t for t in self.tracks if t is not track] + self.passing
             self.mark_done(track)
             failed = self.catch_one(track, catch_y, catch_t)
             if failed and failed not in EARLY_STEPS:

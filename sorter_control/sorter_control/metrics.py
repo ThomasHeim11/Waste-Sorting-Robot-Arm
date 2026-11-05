@@ -138,7 +138,6 @@ class Metrics:
         if here:
             travel = self.belt_velocity * (contact_time - stamp)
             self.contact_xy = (here[0], here[1] + travel)
-        return True
 
     def goal(self, x, y):
         """Set where the gripper is sent to grasp: the catch point."""
@@ -202,7 +201,6 @@ class Metrics:
             actual_x=round(here[0], 4), actual_y=round(here[1], 4),
             tracking_error_mm=mm(here, goal),
             grip_error_mm=mm(here, start))
-        return True
 
     def finish(self, failure):
         """
