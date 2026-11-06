@@ -11,16 +11,6 @@ Subscribes:
 Publishes:
     /model/conveyor/link/base_link/track_cmd_vel (std_msgs/Float64): the belt's speed.
     /tracks/done (std_msgs/String): the id of an object caught or missed.
-Parameters:
-    belt_speed (float): belt speed (m/s).
-    run (str): run label in the results file.
-    results (str): results CSV, one row per object.
-    record (str): the spawner's list of objects.
-    kp (float): the Kp the sim runs with, for the metric's grip lag.
-    update_rate (int): the controllers' update rate (Hz), for the metric's grip lag.
-    belt_x, belt_z, belt_width, belt_end_y, belt_topic: the belt (config/cell.yaml).
-    bin_top, bin_half, bins.<class>: the bins (config/cell.yaml).
-    The tuning values, with defaults: see __init__.
 """
 
 import math
@@ -322,7 +312,7 @@ class PickPlace(Node):
                             if self.planner.predict(t, now)[1] > self.belt_end_y]
 
             # Too late to reach anywhere in the pick zone: it rides past.
-            # Blocked by a neighbour before: too close. Otherwise: missed.
+            # An earlier check found a neighbour in the way: too close. Otherwise: missed.
             # No plan found now: leave it out of this round, and try again in the next.
             points = {}
             for track in list(self.tracks):

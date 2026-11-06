@@ -6,8 +6,9 @@ Goal: every line can be explained at the exam. Comments are short, plain and pre
 
 - First line: what the file does, in one sentence.
 - Then 1–2 sentences on how, only if the name does not say it.
-- For a ROS node, end with its interface:
-  `Subscribes:`, `Publishes:`, `Parameters:`, one line per item: name (type): what it is.
+- For a ROS node, end with its topics:
+  `Subscribes:`, `Publishes:`, one line per item: name (type): what it is.
+- Parameters are explained where `__init__` declares them, not at the top.
 - No glossary of terms at the top: explain each term where the code uses it.
 
 ## Function docstrings
@@ -33,7 +34,7 @@ Goal: every line can be explained at the exam. Comments are short, plain and pre
 
 ## Style
 
-- Plain English, short words. At most about 20 words per sentence.
+- Plain English, short words. At most about 25 words per sentence.
 - Lines at most 99 characters (the ROS 2 flake8 limit).
 - Use the same name for the same thing everywhere (e.g. always "catch point", "grip lag", "pick zone").
 - When changing only comments, check that the code is unchanged (the syntax tree without docstrings is identical).

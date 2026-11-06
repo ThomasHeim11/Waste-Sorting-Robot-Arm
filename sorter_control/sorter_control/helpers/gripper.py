@@ -122,7 +122,8 @@ class Gripper:
             t += step
             before = gap
             gap += self.kp * (max(MAX_WIDTH - speed * t, close_width) - gap)
-        # When the gap passed width, between the last two steps, minus when the command did.
+        # The lag: when the real gap passed width, minus when the command did.
+        # The real gap's time is interpolated between the last two control steps.
         return t - step + step * (before - width) / (before - gap) - (MAX_WIDTH - width) / speed
 
     def held(self, close_width):

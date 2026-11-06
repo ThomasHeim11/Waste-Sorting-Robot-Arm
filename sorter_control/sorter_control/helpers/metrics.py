@@ -1,19 +1,18 @@
 """
 Measure each pick and append one row per object to a CSV file.
 
-Used by pick_place.py. The truth comes from spawner.py's record file
-(which object is which class) and from Gazebo's pose topic (where each
-object really is), read at the moment it is needed, since the objects
-move with the belt. The gripper's actual position comes from MoveIt's
-robot state.
+Used by pick_place.py. Spawner.py's record file says which object is which class.
+Gazebo's pose topic says where each object really is. It is read at the moment it is
+needed, since the objects move with the belt. The gripper's actual position comes from
+MoveIt's robot state.
 
 Columns:
     run: the run's label.
     belt_speed: the belt's speed (m/s).
     object, true_class, predicted_class: the object and its two classes.
     start_x, start_y: where the object really was at the Gazebo read in its pick (m).
-    detect_error_mm: the predicted position (from the track) vs the true
-        position, at the read's time stamp.
+    detect_error_mm: the prediction error: the predicted position (from the track) vs
+        the true position, at the read's time stamp. Not only the camera's error.
     goal_x, goal_y: where the gripper was sent to grasp: the catch point (m).
     actual_x, actual_y: where the gripper really was at the grasp (m).
     tracking_error_mm: the gripper's actual vs goal position.
@@ -26,10 +25,10 @@ Columns:
     cycle_time_s: sim time from the first move to the last (s).
     time_per_object_s: sim time since the last object was done (or since
         the run started), including looking and waiting: the throughput.
-    failure: the step that failed, empty if every step worked, or
-        not picked for an object the robot never picked (knocked off),
-        missed for one that came too soon to catch, or too close for
-        one that rode past because the arm could not grip it without a collision.
+    failure: the step that failed. Empty if every step worked.
+        not picked: the robot never picked the object.
+        missed: it came too soon to catch.
+        too close: it rode past, because the arm could not grip it without a collision.
 """
 
 import csv
@@ -59,8 +58,8 @@ def gazebo_positions():
     Return every model's true position in Gazebo and the sim time of it.
 
     ({name: (x, y, z)}, seconds). One read of Gazebo's pose topic with the
-    gz tool (about 0.2 s), fast enough while the belt moves (asking for
-    one model with gz model takes about 1 s). The ROS bridge
+    gz tool takes about 0.2 s, fast enough while the belt moves.
+    Asking for one model with gz model takes about 1 s. The ROS bridge
     of this topic drops the model names, so it cannot be used instead.
     """
     out = subprocess.run(['gz', 'topic', '-e', '-t', POSE_TOPIC, '-n', '1'],

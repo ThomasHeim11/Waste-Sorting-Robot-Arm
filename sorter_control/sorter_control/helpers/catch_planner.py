@@ -1,8 +1,8 @@
 """
 Work out where and when to catch an object on the moving belt.
 
-Predicts where an object is, picks its catch point (where on the belt the gripper meets it),
-works out the grip heights, and checks that the arm will not hit another object.
+Predicts where an object is, and picks its catch point: where on the belt the gripper meets it.
+Works out the grip heights, and checks that the arm will not hit another object.
 """
 
 import math

@@ -2,7 +2,7 @@
 Put a stream of waste objects on the moving belt, replacing the last one.
 
 Removes the objects from the last run, then plans `count` objects in a
-row, `gap` apart along the belt, each of a random class and at a random
+row, `gap` apart along the belt. Each has a random class and a random
 place across it, from `seed`: the same seed always gives the same stream.
 The whole row is written to a record file first (name, class and pose of
 each object), so pick_place knows how many are coming; that file is the
@@ -25,14 +25,6 @@ Publishes:
 Subscribes:
     /model/conveyor/link/base_link/track_cmd_vel (std_msgs/Float64): the
         belt's speed, as pick_place sets it.
-
-ROS parameters:
-    seed (int): random seed for the classes and places.
-    count (int): number of objects in the stream.
-    gap (float): distance between objects along the belt (m).
-    record (str): file the stream is written to (JSON).
-    belt_z (float): height of the belt surface (m, config/cell.yaml).
-    belt_topic (str): the topic that sets the belt's speed (config/cell.yaml).
 """
 
 import json
@@ -106,9 +98,11 @@ class Spawner(Node):
             Parameter('use_sim_time', value=True)])
         # Height of the belt surface (m, config/cell.yaml).
         self.belt_z = self.declare_parameter('belt_z', Parameter.Type.DOUBLE).value
+        # The random seed, the number of objects, and the distance between them (m).
         self.declare_parameter('seed', 0)
         self.declare_parameter('count', 10)
         self.declare_parameter('gap', GAP)
+        # The file the stream is written to (JSON).
         self.declare_parameter(
             'record', os.path.expanduser('~/.ros/sorter_objects.json'))
 

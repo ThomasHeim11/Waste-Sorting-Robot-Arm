@@ -2,8 +2,8 @@
 MoveIt's planning scene for pick_place.py: what the arm must not hit.
 
 The belt and the bins are fixed obstacles. The other objects on the belt
-are obstacles for each pick, and the grasped object is attached to the
-gripper, so MoveIt plans the arm and what it carries around all of them.
+are obstacles for each pick. The grasped object is attached to the gripper,
+so MoveIt plans the arm and what it carries around all of them.
 """
 
 import math

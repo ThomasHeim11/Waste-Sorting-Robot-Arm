@@ -5,7 +5,7 @@ Each object is found by its colour (HSV threshold) and outlined
 (contour). The depth image then gives its top surface: how far away it
 is, and which part of the outline is the top (not the side). The top's
 centre pixel and distance are turned into a world position (camera
-calibration), and the smallest rotated rectangle around the top
+calibration). The smallest rotated rectangle around the top
 (minAreaRect) gives its size and angle. The colour gives the class, but
 only if the size fits that class too; otherwise the object is unknown.
 For each object it reports the class, the world position, the size, the
@@ -23,10 +23,6 @@ Publishes:
     /perception/detections (vision_msgs/Detection3DArray): one detection
         per object, with its class, position, size and angle in the world
         frame.
-
-ROS parameters:
-    belt_width (float): width of the belt (m, config/cell.yaml).
-    belt_z (float): height of the belt surface (m, config/cell.yaml).
 """
 
 import math
@@ -206,9 +202,9 @@ class Perception(Node):
         Return the object's length, width (m) and yaw (rad) on the belt.
 
         Fits the smallest rotated rectangle around the top's outline
-        (minAreaRect) and turns its corners into world positions at the
-        top's depth, so the size is in metres and the yaw is the long
-        side's angle around the world z axis.
+        (minAreaRect). Its corners become world positions at the top's depth.
+        So the size is in metres, and the yaw is the long side's angle
+        around the world z axis.
         """
         # The rectangle's four corners, from pixels to the world (x, y).
         rect = cv2.minAreaRect(contour)

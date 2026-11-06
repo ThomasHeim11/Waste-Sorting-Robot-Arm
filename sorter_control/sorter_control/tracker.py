@@ -15,10 +15,6 @@ Publishes:
     /tracks (vision_msgs/Detection3DArray): one detection per tracked object.
         id: the track's number. header.stamp: when it was last seen.
         bbox: where it was last seen, and its size.
-
-ROS parameters:
-    belt_end_y (float): the belt's downstream end (m, config/cell.yaml).
-    belt_topic (str): the topic that sets the belt's speed (config/cell.yaml).
 """
 
 import math
@@ -36,7 +32,7 @@ from vision_msgs.msg import Detection3DArray
 EDGE_Y = 0.42
 
 # A track predicted in the view but not seen for this long is hidden (s).
-# Objects in view are seen ~10 times a second, unless the arm covers them.
+# Objects in view are seen many times a second, so this hides false detections.
 LOST_AFTER = 1.0
 
 # ... and forgotten after this long (s). Seen again before then: same track, same id.
@@ -108,8 +104,7 @@ class Tracker(Node):
         Return True if a track's object is gone, at sim time now (s).
 
         Gone: past the belt's downstream end, or in view but unseen for FORGET_AFTER.
-        A removed or knocked-off object then does not stay as a ghost.
-        An object the arm covers for a moment keeps its track and id.
+        A false detection or a removed object then does not stay as a ghost.
         """
         y = self.predict(track, now)[1]
         return y < self.belt_end_y or self.unseen(track, now) > FORGET_AFTER
