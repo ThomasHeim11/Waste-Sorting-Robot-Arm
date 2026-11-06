@@ -25,8 +25,7 @@ Publishes:
         frame.
 
 ROS parameters:
-    belt_row_min, belt_row_max (float): the image rows that show the belt,
-        as a share of the image height from the top.
+    belt_width (float): width of the belt (m, config/cell.yaml).
     belt_z (float): height of the belt surface (m, config/cell.yaml).
 """
 
@@ -84,11 +83,8 @@ class Perception(Node):
         """Declare the parameters and set up the topics and TF."""
         super().__init__('perception')
 
-        # The image rows that show the belt, as a share of the image height,
-        # so they hold at any image size. The rest (bins, floor, torso)
-        # is ignored, because the bins have the same colours as the objects.
-        self.declare_parameter('belt_row_min', 0.3125)
-        self.declare_parameter('belt_row_max', 0.6875)
+        # Width of the belt (m).
+        self.declare_parameter('belt_width', Parameter.Type.DOUBLE)  # config/cell.yaml
         # Height of the belt surface in the world frame (m).
         self.declare_parameter('belt_z', Parameter.Type.DOUBLE)  # config/cell.yaml
 
@@ -260,10 +256,15 @@ class Perception(Node):
         except TransformException:
             return
 
-        # A mask that is white on the belt rows and black everywhere else.
-        rows = frame.shape[0]
-        row_min = int(self.get_parameter('belt_row_min').value * rows)
-        row_max = int(self.get_parameter('belt_row_max').value * rows)
+        # A mask that is white on the belt rows and black everywhere else:
+        # the rest (floor, torso) has colours like the objects.
+        # The camera is right above the belt, so the belt is centred in the rows.
+        rows, columns = frame.shape[:2]
+        belt_z = self.get_parameter('belt_z').value
+        distance = camera.transform.translation.z - belt_z
+        half = self.get_parameter('belt_width').value / 2 * self.camera_model.fy() / distance
+        row_min = int(self.camera_model.cy() - half)
+        row_max = int(self.camera_model.cy() + half)
         # An object's area in pixels grows with the square of the image size.
         min_area = MIN_AREA * (rows / MIN_AREA_ROWS) ** 2
         belt = np.zeros(frame.shape[:2], np.uint8)
@@ -292,6 +293,11 @@ class Perception(Node):
                 if area < min_area:
                     continue
 
+                # Touching the image's edge: partly seen, so its centre is off.
+                left, _, wide, _ = cv2.boundingRect(contour)
+                if left == 0 or left + wide == columns:
+                    continue
+
                 # The object's top: its outline and distance from the camera.
                 top = self.top_surface(contour, depth)
                 if top is None:
@@ -308,7 +314,10 @@ class Perception(Node):
                 # Centre, size and angle in the world, at the top's depth.
                 x, y, top_z = self.pixel_to_world(u, v, top_depth, camera)
                 length, width, yaw = self.measure(top_outline, top_depth, camera)
-                height = top_z - self.get_parameter('belt_z').value
+                height = top_z - belt_z
+                # Below the belt: not on it.
+                if height < 0:
+                    continue
 
                 # Colour and size must both fit the class, or it is unknown.
                 size = (length, width, height)

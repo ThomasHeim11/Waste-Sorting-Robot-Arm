@@ -12,12 +12,6 @@ from geometry_msgs.msg import Pose
 from moveit_msgs.msg import AttachedCollisionObject, CollisionObject
 from shape_msgs.msg import SolidPrimitive
 
-# Footprints (x, y) of the belt and a bin as boxes (m); both reach the
-# floor. The belt's centre x, from sorting.world.
-BELT_SIZE = (0.3, 2.5)
-BELT_X = 0.4
-BIN_SIZE = (0.24, 0.24)
-
 # The gripper's links, which may touch the object they hold.
 TOUCH_LINKS = ['gripper_base', 'left_finger', 'right_finger']
 
@@ -47,16 +41,18 @@ class Scene:
         self.monitor = moveit.get_planning_scene_monitor()
         self.belt_objects = []
 
-    def add_obstacles(self, bins, belt_z, bin_top):
+    def add_obstacles(self, bins, bin_half, bin_top, belt_x, belt_z, belt_width, belt_end_y):
         """
-        Add the belt and bins as boxes.
+        Add the belt and bins as boxes that reach the floor.
 
         The objects are left out, since the gripper must reach them.
         """
         # Name: (size x, y, z), (centre x, y, z). Belt box: floor to surface.
-        boxes = {'belt': ((*BELT_SIZE, belt_z), (BELT_X, 0.0, belt_z / 2))}
+        # The belt is centred on y = 0, so it is twice as long as its end's distance.
+        boxes = {'belt': ((belt_width, -2 * belt_end_y, belt_z), (belt_x, 0.0, belt_z / 2))}
         for name, (x, y) in bins.items():
-            boxes[f'bin_{name}'] = ((*BIN_SIZE, bin_top), (x, y, bin_top / 2))
+            size = (2 * bin_half, 2 * bin_half, bin_top)
+            boxes[f'bin_{name}'] = (size, (x, y, bin_top / 2))
 
         with self.monitor.read_write() as scene:
             for name, (size, centre) in boxes.items():

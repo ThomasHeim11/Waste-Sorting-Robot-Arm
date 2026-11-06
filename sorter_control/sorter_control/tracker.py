@@ -18,6 +18,7 @@ Publishes:
 
 ROS parameters:
     belt_end_y (float): the belt's downstream end (m, config/cell.yaml).
+    belt_topic (str): the topic that sets the belt's speed (config/cell.yaml).
 """
 
 import math
@@ -30,7 +31,7 @@ from sorter_control.perception import CLASSES, SIZES
 from std_msgs.msg import Float64, String
 from vision_msgs.msg import Detection3DArray
 
-# Detections closer to the image's downstream edge may be cut off (m).
+# Objects further downstream than this are out of the camera's view (m).
 # Glass's top leaves the view at y +0.37; plus half its size: +0.42.
 EDGE_Y = 0.42
 
@@ -40,9 +41,6 @@ LOST_AFTER = 1.0
 
 # ... and forgotten after this long (s). Seen again before then: same track, same id.
 FORGET_AFTER = 5.0
-
-# The belt's speed, as pick_place sets it (through ros_gz_bridge).
-BELT_TOPIC = '/model/conveyor/link/base_link/track_cmd_vel'
 
 
 def seconds(stamp):
@@ -71,7 +69,9 @@ class Tracker(Node):
         # Ids pick_place has caught or missed: still matched, not published.
         self.done = set()
 
-        self.create_subscription(Float64, BELT_TOPIC, self.on_belt, 10)
+        # The belt's speed, as pick_place sets it (through ros_gz_bridge).
+        belt_topic = self.declare_parameter('belt_topic', Parameter.Type.STRING).value
+        self.create_subscription(Float64, belt_topic, self.on_belt, 10)
         self.create_subscription(
             Detection3DArray, '/perception/detections', self.on_detections, 10)
         self.create_subscription(String, '/tracks/done', self.on_done, 10)
@@ -140,9 +140,6 @@ class Tracker(Node):
         for det in msg.detections:
             # Unknown objects (colour and size fit no class) are left out.
             if det.results[0].hypothesis.class_id not in CLASSES:
-                continue
-            # Cut off at the image edge: a shifted centre. Keep the last whole view.
-            if det.bbox.center.position.y < EDGE_Y:
                 continue
             track_id = self.match(det)
             det.id = str(track_id)

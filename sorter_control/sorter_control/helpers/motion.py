@@ -119,12 +119,11 @@ class Arm:
         """
         Plan from the set start to the set goal. Return the plan, or None.
 
-        A failed plan is tried again: OMPL searches at random, so the next try can succeed.
+        planning_attempts in moveit_py.yaml sets how many tries MoveIt makes.
         """
-        for _ in range(3):
-            plan = self.group.plan(single_plan_parameters=params)
-            if plan:
-                return plan
+        plan = self.group.plan(single_plan_parameters=params)
+        if plan:
+            return plan
         self.node.get_logger().error('Planning found no path.')
         return None
 

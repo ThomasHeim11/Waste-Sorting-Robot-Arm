@@ -4,6 +4,9 @@
   ros__parameters:
     belt_z: 0.4          # belt surface height
     belt_end_y: -1.25    # the belt's downstream end
+    belt_x: 0.4          # the belt's centre across (the camera is right above it)
+    belt_width: 0.3      # the belt's width across
+    belt_topic: /model/conveyor/link/base_link/track_cmd_vel  # sets the belt's speed
     bin_top: 0.4         # top of the bin walls (level with the belt)
     bin_half: 0.12       # half a bin's inner width
     bins:                # bin centres (x, y) per class

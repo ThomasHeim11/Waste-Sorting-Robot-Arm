@@ -32,6 +32,7 @@ ROS parameters:
     gap (float): distance between objects along the belt (m).
     record (str): file the stream is written to (JSON).
     belt_z (float): height of the belt surface (m, config/cell.yaml).
+    belt_topic (str): the topic that sets the belt's speed (config/cell.yaml).
 """
 
 import json
@@ -45,27 +46,23 @@ from rclpy.node import Node
 from rclpy.parameter import Parameter
 from ros_gz_interfaces.msg import Entity
 from ros_gz_interfaces.srv import DeleteEntity, SpawnEntity
+from sorter_control.perception import SIZES
 from std_msgs.msg import Float64
 
-# Per class: geometry (SDF), height (m), mass (kg), inertia (ixx, iyy,
-# izz) and colour (RGBA). The same objects as the bins' colours.
+# Per class: shape, mass (kg), inertia (ixx, iyy, izz) and colour (RGBA).
+# The sizes are in perception's SIZES. The same objects as the bins' colours.
 OBJECTS = {
-    'plastic': ('<box><size>0.06 0.06 0.06</size></box>',
-                0.06, 0.05, (3.0e-5, 3.0e-5, 3.0e-5), '0.1 0.3 0.9 1'),
-    'cardboard': ('<box><size>0.10 0.07 0.04</size></box>',
-                  0.04, 0.03, (1.6e-5, 2.9e-5, 3.7e-5), '0.6 0.4 0.2 1'),
-    'metal': ('<cylinder><radius>0.033</radius><length>0.12</length></cylinder>',
-              0.12, 0.05, (7.4e-5, 7.4e-5, 2.7e-5), '0.6 0.6 0.6 1'),
-    'glass': ('<cylinder><radius>0.035</radius><length>0.15</length></cylinder>',
-              0.15, 0.2, (4.4e-4, 4.4e-4, 1.2e-4), '0.2 0.7 0.3 1'),
+    'plastic': ('box', 0.05, (3.0e-5, 3.0e-5, 3.0e-5), '0.1 0.3 0.9 1'),
+    'cardboard': ('box', 0.03, (1.6e-5, 2.9e-5, 3.7e-5), '0.6 0.4 0.2 1'),
+    'metal': ('cylinder', 0.05, (7.4e-5, 7.4e-5, 2.7e-5), '0.6 0.6 0.6 1'),
+    'glass': ('cylinder', 0.2, (4.4e-4, 4.4e-4, 1.2e-4), '0.2 0.7 0.3 1'),
 }
 
 # Where the objects may go across the belt (x, m): inside the belt and
 # the camera's view.
 AREA_X = (0.33, 0.47)
 
-# The row starts in the see zone, 0.80 m before the pick zone (y = -0.05).
-# Even at 0.1 m/s the arm then has 8 s, more than MIN_LEAD (3.5 s).
+# The row starts in the see zone, ahead of the pick zone.
 # New objects are spawned just inside the belt's upstream end (y = 1.25).
 START_Y = 0.75
 SPAWN_Y = 1.10
@@ -77,9 +74,6 @@ GAP = 0.7
 # Cardboard lies along the belt, so its short side (7 cm) is across it, where
 # the gripper closes. The rest are square or round.
 ALONG_BELT_YAW = {'cardboard': math.pi / 2}
-
-# The belt's speed (m/s), through ros_gz_bridge.
-BELT_TOPIC = '/model/conveyor/link/base_link/track_cmd_vel'
 
 # One model in Gazebo. Friction 1.0, the same as the fingertips.
 SDF = """<?xml version="1.0"?>
@@ -122,11 +116,13 @@ class Spawner(Node):
             SpawnEntity, '/world/sorting/create')
         self.remove_client = self.create_client(
             DeleteEntity, '/world/sorting/remove')
-        self.belt = self.create_publisher(Float64, BELT_TOPIC, 10)
+        # The belt's speed topic (m/s, through ros_gz_bridge; config/cell.yaml).
+        belt_topic = self.declare_parameter('belt_topic', Parameter.Type.STRING).value
+        self.belt = self.create_publisher(Float64, belt_topic, 10)
 
         # The belt's speed, as pick_place sets it: how fast the stream moves.
         self.belt_speed = 0.0
-        self.create_subscription(Float64, BELT_TOPIC, self.on_belt, 10)
+        self.create_subscription(Float64, belt_topic, self.on_belt, 10)
 
     def on_belt(self, msg):
         """Remember the belt's speed (m/s), without its direction."""
@@ -201,7 +197,13 @@ class Spawner(Node):
 
     def spawn(self, name, cls, x, y, yaw):
         """Spawn one object of class `cls`, standing on the belt."""
-        geometry, height, mass, (ixx, iyy, izz), colour = OBJECTS[cls]
+        shape, mass, (ixx, iyy, izz), colour = OBJECTS[cls]
+        length, width, height = SIZES[cls]
+        if shape == 'box':
+            geometry = f'<box><size>{length} {width} {height}</size></box>'
+        else:
+            geometry = (f'<cylinder><radius>{length / 2}</radius>'
+                        f'<length>{height}</length></cylinder>')
         request = SpawnEntity.Request()
         request.entity_factory.name = name
         request.entity_factory.sdf = SDF.format(

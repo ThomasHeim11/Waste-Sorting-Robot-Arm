@@ -18,7 +18,8 @@ Parameters:
     record (str): the spawner's list of objects.
     kp (float): the Kp the sim runs with, for the metric's grip lag.
     update_rate (int): the controllers' update rate (Hz), for the metric's grip lag.
-    belt_z, belt_end_y, bin_top, bin_half, bins.<class>: the cell's layout (config/cell.yaml).
+    belt_x, belt_z, belt_width, belt_end_y, belt_topic: the belt (config/cell.yaml).
+    bin_top, bin_half, bins.<class>: the bins (config/cell.yaml).
     The tuning values, with defaults: see __init__.
 """
 
@@ -40,9 +41,6 @@ from sorter_control.helpers.sim_clock import SimClock
 from sorter_control.perception import SIZES
 from std_msgs.msg import Float64, String
 from vision_msgs.msg import Detection3DArray
-
-# The belt's speed topic (through ros_gz_bridge).
-BELT_TOPIC = '/model/conveyor/link/base_link/track_cmd_vel'
 
 # Steps that fail before the object is held: the run goes on.
 EARLY_STEPS = ('above the catch point', 'down on time', 'check the grip')
@@ -70,6 +68,9 @@ class PickPlace(Node):
         # The cell's layout, from config/cell.yaml. No defaults: one place for all nodes.
         self.belt_z = self.declare_parameter('belt_z', Parameter.Type.DOUBLE).value
         self.belt_end_y = self.declare_parameter('belt_end_y', Parameter.Type.DOUBLE).value
+        belt_x = self.declare_parameter('belt_x', Parameter.Type.DOUBLE).value
+        belt_width = self.declare_parameter('belt_width', Parameter.Type.DOUBLE).value
+        belt_topic = self.declare_parameter('belt_topic', Parameter.Type.STRING).value
         self.bin_top = self.declare_parameter('bin_top', Parameter.Type.DOUBLE).value
         bin_half = self.declare_parameter('bin_half', Parameter.Type.DOUBLE).value
         self.bins = {name: tuple(self.declare_parameter(
@@ -83,7 +84,9 @@ class PickPlace(Node):
         grip_depth = self.declare_parameter('grip_depth', 0.04).value
         self.belt_clearance = self.declare_parameter('belt_clearance', 0.01).value
         self.squeeze = self.declare_parameter('squeeze', 0.01).value
-        wait = tuple(self.declare_parameter('wait', [0.40, -0.30, 0.65]).value)
+        wait_y = self.declare_parameter('wait_y', -0.30).value
+        wait_z = self.declare_parameter('wait_z', 0.65).value
+        wait = (belt_x, wait_y, wait_z)
         end_margin = self.declare_parameter('end_margin', 0.10).value
         # Times (s), measured plus a margin: the arm reports a move done 0.2-0.4 s late
         # (settle_margin), down ~0.7 s, lift ~1.6 s.
@@ -101,7 +104,8 @@ class PickPlace(Node):
         # The planning scene is MoveIt's model of the world that every move avoids.
         # The belt and bins go in now; the objects are added per catch.
         self.scene = Scene(self.arm.moveit)
-        self.scene.add_obstacles(self.bins, self.belt_z, self.bin_top)
+        self.scene.add_obstacles(self.bins, bin_half, self.bin_top, belt_x, self.belt_z,
+                                 belt_width, self.belt_end_y)
         self.planner = CatchPlanner(
             self.arm, self.scene, self.sim_clock,
             belt_speed=self.belt_speed, belt_z=self.belt_z,
@@ -124,7 +128,7 @@ class PickPlace(Node):
         self.blocked = set()
 
         # The topic that sets the belt's speed.
-        self.belt = self.create_publisher(Float64, BELT_TOPIC, 10)
+        self.belt = self.create_publisher(Float64, belt_topic, 10)
 
         # The tracked objects, and the ids already caught or missed.
         self.tracks = []
@@ -133,10 +137,10 @@ class PickPlace(Node):
 
     def set_belt(self, speed):
         """Run the belt at speed (m/s); 0 stops it."""
-        # A few times: the first message can come before the bridge connects.
-        for _ in range(3):
-            self.belt.publish(Float64(data=BELT_DIR * speed))
-            time.sleep(0.2)
+        # A message sent before the bridge connects is lost: wait for it first.
+        while self.belt.get_subscription_count() == 0:
+            time.sleep(0.1)
+        self.belt.publish(Float64(data=BELT_DIR * speed))
 
     def read_tracks(self):
         """
