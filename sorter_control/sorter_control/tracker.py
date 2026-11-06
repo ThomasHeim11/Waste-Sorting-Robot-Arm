@@ -26,12 +26,9 @@ import rclpy
 from rclpy.node import Node
 from rclpy.parameter import Parameter
 from rclpy.time import Time
-from sorter_control.perception import CLASSES
+from sorter_control.perception import CLASSES, SIZES
 from std_msgs.msg import Float64, String
 from vision_msgs.msg import Detection3DArray
-
-# A detection this close to a track's prediction is that object (m).
-TRACK_GATE = 0.04
 
 # Detections closer to the image's downstream edge may be cut off (m).
 # Glass's top leaves the view at y +0.37; plus half its size: +0.42.
@@ -121,7 +118,7 @@ class Tracker(Node):
         """
         Return the id of the track this detection belongs to.
 
-        The closest track of the same class within TRACK_GATE.
+        The closest track of the same class, closer than the object's own longest side.
         A new id if there is none: a new object.
         """
         name = det.results[0].hypothesis.class_id
@@ -130,7 +127,9 @@ class Tracker(Node):
         near = [(math.dist(here, self.predict(track, seen)), track_id)
                 for track_id, track in self.tracks.items()
                 if track.results[0].hypothesis.class_id == name]
-        near = [n for n in near if n[0] < TRACK_GATE]
+        # Closer than its own longest side: two such objects would overlap, so it is this one.
+        gate = max(SIZES[name][:2])
+        near = [n for n in near if n[0] < gate]
         if near:
             return min(near)[1]
         self.next_id += 1

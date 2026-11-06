@@ -16,13 +16,16 @@ GRIPPER_HALF = (0.07, 0.025)
 # Sides this close (m) count as square: the same width every 90 degrees.
 SQUARE_TOLERANCE = 0.01
 
+# catch_point()'s answer when the object will leave the pick zone before the arm gets there.
+TOO_LATE = 'too late'
+
 
 class CatchPlanner:
     """Catch points, grip heights and the collision check with other objects."""
 
     def __init__(self, arm, scene, clock, *, belt_speed, belt_z, belt_clearance, grip_depth,
-                 catch_above, close_time, down_time, lift_time, settle_margin, min_lead,
-                 lead_per_m, pick_start, pick_end, largest_half):
+                 catch_above, close_time, down_time, lift_time, settle_margin,
+                 pick_start, pick_end, largest_half):
         """Remember the helpers and the values; pick_place.py declares and explains them."""
         self.arm = arm
         self.scene = scene
@@ -36,8 +39,6 @@ class CatchPlanner:
         self.down_time = down_time
         self.lift_time = lift_time
         self.settle_margin = settle_margin
-        self.min_lead = min_lead
-        self.lead_per_m = lead_per_m
         self.pick_start = pick_start
         self.pick_end = pick_end
         # An object is under the gripper this close to the catch point (across, along):
@@ -70,24 +71,37 @@ class CatchPlanner:
         tips_z = max(track['top_z'] - self.grip_depth, self.belt_z + self.belt_clearance)
         return tips_z + self.arm.tip_below_grasp
 
+    def lead(self, track, y):
+        """
+        Return the time the arm needs to catch an object at y along the belt (s), or None.
+
+        MoveIt's planned time to above the object, then going down, settling and closing.
+        """
+        z = track['top_z'] + self.catch_above
+        travel = self.arm.travel_time(track['x'], y, z, self.arm.grasp_yaw())
+        if travel is None:
+            return None
+        return travel + self.down_time + self.settle_margin + self.close_time
+
     def catch_point(self, track, now):
         """
-        Return where and when to catch an object, (y, t), or None if it is too late.
+        Return where and when to catch an object, (y, t).
 
-        The arm needs min_lead plus lead_per_m per metre it travels to get there.
+        TOO_LATE if it will have left the pick zone. None if no plan was found: try again later.
         """
         # The catch point and the lead time depend on each other: a few rounds settle them.
-        lead = self.min_lead
+        y = min(self.predict(track, now)[1], self.pick_start)
         for _ in range(3):
+            # A longer way for the arm needs more time.
+            lead = self.lead(track, y)
+            if lead is None:
+                return None
             # Where the object is when the arm can be there, but not before the pick zone.
             y = min(self.predict(track, now + lead)[1], self.pick_start)
-            # A longer way for the arm needs more time.
-            lead = self.min_lead + self.lead_per_m * math.dist(
-                self.arm.gripper_xy, (track['x'], y))
         y = self.predict(track, now + lead)[1]
         # Past the end of the pick zone by then: too late.
         if y < self.pick_end:
-            return None
+            return TOO_LATE
         # Not in the pick zone yet: wait for it at the start.
         y = min(y, self.pick_start)
         return y, self.arrival(track, y)

@@ -31,7 +31,7 @@ from rclpy.node import Node
 from rclpy.parameter import Parameter
 from rclpy.time import Time
 from rclpy.wait_for_message import wait_for_message
-from sorter_control.helpers.catch_planner import BELT_DIR, CatchPlanner
+from sorter_control.helpers.catch_planner import BELT_DIR, CatchPlanner, TOO_LATE
 from sorter_control.helpers.gripper import Gripper, MAX_WIDTH
 from sorter_control.helpers.metrics import Metrics
 from sorter_control.helpers.motion import Arm
@@ -83,14 +83,12 @@ class PickPlace(Node):
         grip_depth = self.declare_parameter('grip_depth', 0.04).value
         self.belt_clearance = self.declare_parameter('belt_clearance', 0.01).value
         self.squeeze = self.declare_parameter('squeeze', 0.01).value
-        wait = tuple(self.declare_parameter('wait', [0.40, -0.05, 0.65]).value)
+        wait = tuple(self.declare_parameter('wait', [0.40, -0.30, 0.65]).value)
         end_margin = self.declare_parameter('end_margin', 0.10).value
         # Times (s), measured plus a margin: the arm reports a move done 0.2-0.4 s late
-        # (settle_margin), moves took 1.5-1.65 s per metre (lead_per_m), down ~0.7 s, lift ~1.6 s.
+        # (settle_margin), down ~0.7 s, lift ~1.6 s.
         self.close_time = self.declare_parameter('close_time', 0.3).value
         self.settle_margin = self.declare_parameter('settle_margin', 0.6).value
-        min_lead = self.declare_parameter('min_lead', 3.5).value
-        lead_per_m = self.declare_parameter('lead_per_m', 1.5).value
         down_time = self.declare_parameter('down_time', 1.0).value
         lift_time = self.declare_parameter('lift_time', 2.0).value
         self.idle_timeout = self.declare_parameter('idle_timeout', 60.0).value
@@ -109,8 +107,8 @@ class PickPlace(Node):
             belt_speed=self.belt_speed, belt_z=self.belt_z,
             belt_clearance=self.belt_clearance, grip_depth=grip_depth,
             catch_above=catch_above, close_time=self.close_time, down_time=down_time,
-            lift_time=lift_time, settle_margin=self.settle_margin, min_lead=min_lead,
-            lead_per_m=lead_per_m, pick_start=wait[1], pick_end=self.belt_end_y + end_margin,
+            lift_time=lift_time, settle_margin=self.settle_margin,
+            pick_start=wait[1], pick_end=self.belt_end_y + end_margin,
             largest_half=max(max(size[:2]) for size in SIZES.values()) / 2)
         # One CSV row per object.
         self.metrics = Metrics(
@@ -321,10 +319,15 @@ class PickPlace(Node):
 
             # Too late to reach anywhere in the pick zone: it rides past.
             # Blocked by a neighbour before: too close. Otherwise: missed.
+            # No plan found now: leave it out of this round, and try again in the next.
+            points = {}
             for track in list(self.tracks):
-                if self.planner.catch_point(track, now) is None:
+                point = self.planner.catch_point(track, now)
+                if point == TOO_LATE:
                     blocked = track['id'] in self.blocked
                     self.let_pass(track, now, 'too close' if blocked else 'missed')
+                elif point is not None:
+                    points[track['id']] = point
 
             if not self.tracks:
                 # Nothing to catch now: wait over the start of the pick zone.
@@ -336,8 +339,9 @@ class PickPlace(Node):
 
             # From furthest downstream (lowest y), the first the arm can grip without a collision.
             chosen = None
-            for track in sorted(self.tracks, key=lambda t: self.planner.predict(t, now)[1]):
-                catch_y, catch_t = self.planner.catch_point(track, now)
+            ready = [t for t in self.tracks if t['id'] in points]
+            for track in sorted(ready, key=lambda t: self.planner.predict(t, now)[1]):
+                catch_y, catch_t = points[track['id']]
                 self.planner.others = [t for t in self.tracks if t is not track] + self.passing
                 if self.planner.can_grip(track, catch_y, catch_t):
                     chosen = (track, catch_y, catch_t)

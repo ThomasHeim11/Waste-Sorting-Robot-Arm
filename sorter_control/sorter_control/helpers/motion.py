@@ -215,6 +215,20 @@ class Arm:
         state.update()
         return state
 
+    def travel_time(self, x, y, z, yaw):
+        """
+        Return how long a move from here to (x, y, z) takes (s), or None if there is no way.
+
+        Plans the move without running it. OMPL searches at random, so the real move can differ.
+        """
+        state = self.ik_state(x, y, z, yaw)
+        if state is None:
+            return None
+        self.group.set_start_state_to_current_state()
+        self.group.set_goal_state(robot_state=state)
+        plan = self.plan(self.free)
+        return None if plan is None else plan.trajectory.duration
+
     def move_to(self, x, y, z, yaw, params, finish_at=None):
         """Move the grasp point to (x, y, z) pointing down; with finish_at, end then."""
         state = self.ik_state(x, y, z, yaw)
