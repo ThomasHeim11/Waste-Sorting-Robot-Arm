@@ -15,6 +15,7 @@
 #   SEEDS="1" SPEEDS="0.1" scripts/run_series.sh test        # one short run
 #   GUI=1 scripts/run_series.sh base                           # with the Gazebo window
 #   SECONDS_APART=5 OBJECTS=10 SPEEDS="0.05" scripts/run_series.sh close5s   # closer objects
+#   CAMERA_CHECK=1 scripts/run_series.sh base                  # also log camera error and lag
 #
 # Results: ~/.ros/series/<setting>_<speed>_s<seed>.csv, logs in ~/.ros/series/logs/.
 # A finished run (10 rows) is skipped on a rerun, so a stopped series can resume.
@@ -26,6 +27,7 @@ SEEDS=${SEEDS:-"1 2 3"}
 GUI=${GUI:-0}       # 1: open the Gazebo window too (for watching; costs CPU)
 SECONDS_APART=${SECONDS_APART:-7}   # time between objects at every speed (s)
 OBJECTS=${OBJECTS:-10}              # objects per run
+CAMERA_CHECK=${CAMERA_CHECK:-0}     # 1: also log the camera's position error and lag
 RUN_TIMEOUT=600     # stop a run that hangs (s)
 
 # pick_place needs the sim's Kp for the metric's grip lag.
@@ -35,6 +37,8 @@ for arg in "$@"; do
 done
 
 WS=~/Documents/ACIT4820/Assignments/ros2_ws
+SCRIPTS=$(cd "$(dirname "$0")" && pwd)
+CELL=$WS/install/sorter_bringup/share/sorter_bringup/config/cell.yaml
 OUT=~/.ros/series
 LOGS=$OUT/logs
 mkdir -p "$LOGS"
@@ -97,23 +101,44 @@ watch_run() {
     WATCH_PID=$!
 }
 
-# One summary line per run, from its CSV.
+# One summary line per run, from its CSV, and one for the camera if it was logged.
 summarize() {
-    python3 - "$1" <<'EOF'
-import csv, statistics, sys
+    python3 - "$1" "$2" <<'EOF'
+import csv, os, statistics, sys
 rows = list(csv.DictReader(open(sys.argv[1])))
 grips = [float(r["grip_error_mm"]) for r in rows if r["grip_error_mm"]]
 ok = sum(r["correct_bin"] == "1" for r in rows)
 mean = f"{statistics.mean(grips):.1f}" if grips else "-"
-print(f"    in its bin {ok}/{len(rows)}, grip error mean {mean} mm")
+# Sorted per minute: objects in their bin over the run's sim time (the sum of time per object).
+span = sum(float(r["time_per_object_s"]) for r in rows if r["time_per_object_s"])
+rate = f"{ok * 60 / span:.1f}" if span else "-"
+# Time per pick: the median sim time from the first move to the last, per gripped object.
+picks = [float(r["cycle_time_s"]) for r in rows if r["cycle_time_s"] and r["grip_error_mm"]]
+pick = f"{statistics.median(picks):.1f}" if picks else "-"
+print(f"    in its bin {ok}/{len(rows)}, grip error mean {mean} mm, "
+      f"sorted per minute {rate}, time per pick {pick} s")
+# Why the rest failed: the two reasons metrics.py writes (dropped / too late).
+lost = [r for r in rows if r["correct_bin"] != "1"]
+dropped = sum(r.get("reason") == "dropped" for r in lost)
+late = sum(r.get("reason") == "too late" for r in lost)
+print(f"    not sorted: dropped {dropped}, too late {late}")
+# The camera: median position error and lag over all detections (camera_check.py).
+if sys.argv[2] and os.path.exists(sys.argv[2]):
+    cam = list(csv.DictReader(open(sys.argv[2])))
+    err = [float(r["error_mm"]) for r in cam if r["error_mm"]]
+    lag = [float(r["lag_ms"]) for r in cam]
+    med = lambda v: f"{statistics.median(v):.1f}" if v else "-"
+    print(f"    camera: position error {med(err)} mm, lag {med(lag)} ms "
+          f"({len(cam)} detections)")
 EOF
 }
 
 SIM_PID=""
 RUN_PID=""
 WATCH_PID=""
+CAM_PID=""
 cleanup() {
-    stop $WATCH_PID $RUN_PID $SIM_PID
+    stop $WATCH_PID $CAM_PID $RUN_PID $SIM_PID
 }
 trap cleanup EXIT
 trap 'exit 130' INT TERM
@@ -148,6 +173,13 @@ for speed in $SPEEDS; do
         rm -f "$partial"
         echo "[$n/$total] $run"
         watch_run "$LOGS/$run.log" "$partial"
+        # The camera logger listens during the run; it is stopped when the run ends.
+        camera="$OUT/.${run}_camera.csv"
+        rm -f "$camera"
+        if [ "$CAMERA_CHECK" = 1 ]; then
+            CAM_PID=$(start "$LOGS/${run}_camera.log" python3 "$SCRIPTS/camera_check.py" \
+                --ros-args --params-file "$CELL" -p out:="$camera")
+        fi
         # The launch ends by itself when pick_place ends.
         RUN_PID=$(start "$LOGS/$run.log" timeout -s INT "$RUN_TIMEOUT" \
             ros2 launch sorter_bringup run.launch.xml belt_speed:="$speed" gap:="$gap" \
@@ -158,18 +190,21 @@ for speed in $SPEEDS; do
         done
         RUN_PID=""
         sleep 1  # let the last rows print
-        stop "$WATCH_PID"
+        stop $WATCH_PID $CAM_PID
         WATCH_PID=""
-        [ -f "$partial" ] && summarize "$partial"
+        CAM_PID=""
+        [ -f "$partial" ] && summarize "$partial" "$camera"
 
         # pick_place ends with a harmless segfault, so count the rows instead of the exit code.
         rows=0
         [ -f "$partial" ] && rows=$(( $(wc -l < "$partial") - 1 ))
         if [ "$rows" -eq "$OBJECTS" ]; then
             mv "$partial" "$results"
+            [ -f "$camera" ] && mv "$camera" "$OUT/${run}_camera.csv"
             echo "[$n/$total] $run: $rows rows"
         else
             mv "$partial" "$OUT/${run}_incomplete.csv" 2> /dev/null
+            [ -f "$camera" ] && mv "$camera" "$OUT/${run}_camera_incomplete.csv"
             echo "[$n/$total] $run: INCOMPLETE ($rows of $OBJECTS rows), see $LOGS/$run.log"
         fi
     done

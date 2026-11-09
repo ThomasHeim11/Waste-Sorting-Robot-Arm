@@ -20,7 +20,9 @@ Use the STE principles as measurable checks. Do **not** apply the STE approved-w
 - **One term per concept, one meaning per term.** Once a thing has a name, always use that name (e.g. always "object", not sometimes "item" or "piece of garbage"; always "grip accuracy", not sometimes "grip error" or "precision").
 - **Sentence length:** at most about 25 words for descriptive sentences. Split longer sentences.
 - **One idea per sentence.**
-- **Paragraph length:** at most 6 sentences.
+- **Paragraph length:** aim for about 100–150 words; never more than 150 words or 6 sentences. A shorter paragraph is fine when it is complete: do not pad it.
+- **One topic per paragraph.** The first sentence names the topic; the other sentences support it. Merge short paragraphs on the same topic.
+- **Link the paragraphs.** The last sentence of a paragraph, or the first of the next, shows how the two connect (e.g. "So the tracker must predict where it is."). No stock links such as "Furthermore" or "In addition to this".
 - **No noun clusters of more than three nouns.** Write "the error of the gripper at the grip", not "the gripper grip position error".
 - **Simple tenses.** Present for what the system does and what the results show, simple past for what we did.
 - **Use articles** ("the", "a") instead of dropping them for brevity.

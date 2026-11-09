@@ -29,6 +29,9 @@ Columns:
         not picked: the robot never picked the object.
         missed: it came too soon to catch.
         too close: it rode past, because the arm could not grip it without a collision.
+    reason: why it was not sorted, in two reasons. Empty if it is in its own bin.
+        dropped: the gripper reached it, then lost it.
+        too late: it left the pick zone before the arm gripped it.
 """
 
 import csv
@@ -49,7 +52,7 @@ COLUMNS = [
     'tracking_error_mm', 'grip_error_mm',
     'final_x', 'final_y', 'final_z', 'final_place', 'correct_bin',
     'release_error_mm', 'cycle_time_s', 'time_per_object_s',
-    'failure',
+    'failure', 'reason',
 ]
 
 
@@ -239,6 +242,9 @@ class Metrics:
                     final_place=place,
                     correct_bin=int(place == row['true_class']),
                     release_error_mm=mm((x, y), own))
+            # Why it was not sorted: gripped, then lost (dropped), or never gripped (too late).
+            if row['correct_bin'] != 1:
+                row['reason'] = 'dropped' if row['grip_error_mm'] != '' else 'too late'
             self.write(row)
         self.pending = []
 
