@@ -5,7 +5,7 @@
 - Classes by colour and size: plastic (blue), cardboard (brown), metal (grey), glass (green).
 - Fixed: arm speed 1.0 (MoveIt scaling), in-position check on.
 
-## Experiment plan (teacher, 9 Nov: tuning first, then the main experiment)
+## Experiment 1 plan (teacher, 9 Nov: tuning first, then the main experiment)
 
 | Step | What changes | Fixed | Speeds (m/s) | Metrics | Runs | Time |
 |---|---|---|---|---|---|---|
@@ -46,10 +46,24 @@ Sorted per minute and time per pick are printed after each run (`run_series.sh`)
 - Camera at Kp 0.7: grip barely changes; only 160×120 and 2 Hz worse. Camera test (10 Hz, 640×480, 0.5 m/s): position error 1.1 mm, lag 17 ms.
 - Spacing tests at 0.1 / 0.3 / 0.5 m/s, Kp 0.7, 20 objects: 4 s → 11.9 / 12.2 / 10.1 sorted/min (objects lost, planner stuck at 0.5); **5 s → 11.2 / 12.0 / 10.6 (20/20, 20/20, 17/20)**; 6 s → 9.5 / 8.6 / 8.6. The arm's limit is ~12/min. 5 s chosen.
 
-## Experiment 2 (optional, if time)
-- Stop-and-go belt: belt runs until 5 objects are in the pick zone, stops, the arm sorts all 5, belt restarts.
-- Compare with the moving belt: grip accuracy (still objects = upper limit) and sorted per minute.
-- Needs code changes, as a separate mode: pick_place controls the belt in batches; tracker must add up how far the belt really moved.
+## Experiment 2: scenario comparison (teacher, 9 Nov: a good idea, do it)
+**The scenario:** a recycling plant has one robot arm on a conveyor belt and must choose how to run the belt. Which option sorts more objects per minute, and what does it cost in grip accuracy?
+
+Compare two ways to run the belt, with the same tuned system (Kp 0.9 + chosen camera):
+
+| Scenario | How objects reach the arm | Main metric |
+|---|---|---|
+| A. Moving belt | One by one, 5 s apart, the belt never stops (as in Experiment 1) | sorted per minute |
+| B. Stop-and-go | The belt brings 5 objects to the pick zone, stops, the arm sorts all 5, the belt starts again | sorted per minute |
+
+- Also measured: grip accuracy, time per pick, why the rest failed.
+- **How to compare: best against best.** Run each option at 0.1, 0.3 and 0.5 m/s, find each option's best belt speed (most sorted per minute), then compare best A against best B. Report the per-speed table too.
+- **Decision rule (proposed; confirm before the runs):** 1) more sorted per minute wins; 2) if within ~0.5 per minute, better grip accuracy wins. The answer may depend on the belt speed.
+- So far (Kp 0.9): A = 11.2 / **12.0** / 10.3 sorted/min at 0.1 / 0.3 / 0.5 m/s (best 12.0 at 0.3 m/s); B = 10.7 at 0.3 m/s, 0.1 and 0.5 not run yet (expect its best at 0.5 m/s: batches arrive sooner, objects still stand still when gripped).
+- Same objects (seed 1, 20 per run), same belt speeds (0.1 / 0.3 / 0.5 m/s), one run per scenario and speed.
+- Stop-and-go puts objects 0.18 m apart, so 5 fit in the 0.85 m pick zone. This is part of its design and one of its advantages: a moving belt cannot handle objects that close (the arm falls behind, and neighbours block catches). Each scenario runs the way it works best; say so in Methods.
+- First test (Kp 0.9, 0.3 m/s): stop-and-go 20/20, **10.7 sorted/min**, grip 1.5 mm; moving belt 20/20, **12.0/min**, grip 3.9 mm. Stopping grips more precisely; moving sorts more per minute (the arm waits while the belt brings a batch).
+- The stop-and-go tracker adds up the belt's real travel, with a 27 ms delay before each speed change (measured; without it the objects stopped 8 mm further than assumed).
 
 ## Limitations (for the report)
 - Runs are not fully identical: OMPL plans at random and sim timing varies, so one run per setting can swing.

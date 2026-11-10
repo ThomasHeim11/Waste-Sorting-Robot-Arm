@@ -1,0 +1,71 @@
+# Joint limits for the UR5e in this cell, loaded by sorter.urdf.xacro.
+#
+# A copy of ur_description/config/ur5e/joint_limits.yaml. Speed and effort are the same;
+# only the position limits are narrower. Most UR5e joints can turn +-360 deg, so IK can
+# reach one gripper pose with many arm shapes (elbow down, wrist flipped, joints wound a
+# full turn). From such a shape the arm got stuck. These limits keep the shape of the
+# ready pose: elbow up, wrist pointing down, base towards the belt and bins.
+#
+# Each range covers what the cell needs (IK for every catch point, bin and the waiting
+# pose), plus a margin of 20-60 deg, and Gazebo's start pose (elbow and wrist_2 at 0 deg).
+joint_limits:
+  shoulder_pan_joint:
+    has_acceleration_limits: false
+    has_effort_limits: true
+    has_position_limits: true
+    has_velocity_limits: true
+    max_effort: 150.0
+    # Needs -68 to 36 deg: the belt and the bins are in front of the arm.
+    max_position: !degrees  90.0
+    max_velocity: !degrees  180.0
+    min_position: !degrees -90.0
+  shoulder_lift_joint:
+    has_acceleration_limits: false
+    has_effort_limits: true
+    has_position_limits: true
+    has_velocity_limits: true
+    max_effort: 150.0
+    # Needs -107 to -35 deg: the upper arm points up, never back past vertical.
+    max_position: !degrees  0.0
+    max_velocity: !degrees  180.0
+    min_position: !degrees -150.0
+  elbow_joint:
+    has_acceleration_limits: false
+    has_effort_limits: true
+    has_position_limits: true
+    has_velocity_limits: true
+    max_effort: 150.0
+    # Needs 63 to 152 deg: elbow up only. -5 deg so Gazebo's start pose (0 deg) fits.
+    max_position: !degrees  180.0
+    max_velocity: !degrees  180.0
+    min_position: !degrees -5.0
+  wrist_1_joint:
+    has_acceleration_limits: false
+    has_effort_limits: true
+    has_position_limits: true
+    has_velocity_limits: true
+    max_effort: 28.0
+    # Needs -186 to -111 deg, and Gazebo's start pose -90 deg. No full turns.
+    max_position: !degrees -60.0
+    max_velocity: !degrees  180.0
+    min_position: !degrees -240.0
+  wrist_2_joint:
+    has_acceleration_limits: false
+    has_effort_limits: true
+    has_position_limits: true
+    has_velocity_limits: true
+    max_effort: 28.0
+    # Needs -90 deg (the gripper points down). 5 deg so Gazebo's start pose (0 deg) fits.
+    max_position: !degrees  5.0
+    max_velocity: !degrees  180.0
+    min_position: !degrees -180.0
+  wrist_3_joint:
+    has_acceleration_limits: false
+    has_effort_limits: true
+    has_position_limits: true
+    has_velocity_limits: true
+    max_effort: 28.0
+    # Unchanged: turning the gripper about its own axis does not change the arm's shape.
+    max_position: !degrees  360.0
+    max_velocity: !degrees  180.0
+    min_position: !degrees -360.0

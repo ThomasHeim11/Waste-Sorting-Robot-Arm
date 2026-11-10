@@ -2,7 +2,7 @@
 # Run one experiment setting over all belt speeds and seeds, headless.
 #
 # Starts sim.launch.xml once. Then one run.launch.xml per speed and seed.
-# The gap between objects is speed x 7 s, so every speed gets the same time per object.
+# The gap between objects is speed x SECONDS_APART, so every speed gets the same time per object.
 #
 # Usage:
 #   scripts/run_series.sh <setting> [sim launch args...]
@@ -16,9 +16,10 @@
 #   GUI=1 scripts/run_series.sh base                           # with the Gazebo window
 #   SECONDS_APART=5 OBJECTS=10 SPEEDS="0.05" scripts/run_series.sh close5s   # closer objects
 #   CAMERA_CHECK=1 scripts/run_series.sh base                  # also log camera error and lag
+#   OBJECTS=360 REMOVE_AFTER=60 RUN_TIMEOUT=3600 scripts/run_series.sh long   # 30-min runs
 #
 # Results: ~/.ros/series/<setting>_<speed>_s<seed>.csv, logs in ~/.ros/series/logs/.
-# A finished run (10 rows) is skipped on a rerun, so a stopped series can resume.
+# A finished run (OBJECTS rows) is skipped on a rerun, so a stopped series can resume.
 
 SETTING=${1:?usage: run_series.sh <setting> [sim launch args...]}
 shift
@@ -28,7 +29,8 @@ GUI=${GUI:-0}       # 1: open the Gazebo window too (for watching; costs CPU)
 SECONDS_APART=${SECONDS_APART:-7}   # time between objects at every speed (s)
 OBJECTS=${OBJECTS:-10}              # objects per run
 CAMERA_CHECK=${CAMERA_CHECK:-0}     # 1: also log the camera's position error and lag
-RUN_TIMEOUT=600     # stop a run that hangs (s)
+REMOVE_AFTER=${REMOVE_AFTER:-0}     # remove each object this long after spawning (s); 0: never
+RUN_TIMEOUT=${RUN_TIMEOUT:-600}     # stop a run that hangs (wall time, s)
 
 # pick_place needs the sim's Kp for the metric's grip lag.
 KP_ARG=""
@@ -183,7 +185,8 @@ for speed in $SPEEDS; do
         # The launch ends by itself when pick_place ends.
         RUN_PID=$(start "$LOGS/$run.log" timeout -s INT "$RUN_TIMEOUT" \
             ros2 launch sorter_bringup run.launch.xml belt_speed:="$speed" gap:="$gap" \
-            seed:="$seed" count:="$OBJECTS" run:="$run" results:="$partial" $KP_ARG)
+            seed:="$seed" count:="$OBJECTS" remove_after:="$REMOVE_AFTER" run:="$run" \
+            results:="$partial" $KP_ARG)
         # Poll, not wait: Ctrl+C then stops the script at once.
         while kill -0 "$RUN_PID" 2> /dev/null; do
             sleep 1

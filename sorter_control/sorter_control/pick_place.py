@@ -324,8 +324,8 @@ class PickPlace(Node):
                     points[track['id']] = point
 
             if not self.tracks:
-                # Nothing to catch now: wait over the start of the pick zone.
-                self.arm.move_wait()
+                # Nothing to catch yet: stay where the arm is (often over a bin, close to the
+                # downstream catch points), so it can go straight to the next object.
                 if now - last_seen > self.idle_timeout:
                     self.get_logger().warning('Nothing new on the belt.')
                     break

@@ -101,6 +101,10 @@ class CatchPlanner:
         y = self.predict(track, now + lead)[1]
         # Past the end of the pick zone by then: too late.
         if y < self.pick_end:
+            # For the log: how much later than the end of the pick zone the arm would be (s).
+            late = now + lead - self.arrival(track, self.pick_end)
+            self.arm.node.get_logger().info(
+                f"{track['class']}: too late by {late:.2f} s (the arm needs {lead:.2f} s)")
             return TOO_LATE
         # Not in the pick zone yet: wait for it at the start.
         y = min(y, self.pick_start)

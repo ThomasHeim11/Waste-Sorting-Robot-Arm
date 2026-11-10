@@ -8,6 +8,8 @@ Needs sim.launch.xml running. Ends when pick_place ends.-->
 <arg name="gap" default="0.7" description="Distance between objects (m)"/>
 <arg name="seed" default="1" description="Random seed for the objects"/>
 <arg name="count" default="10" description="Objects in the run"/>
+<arg name="remove_after" default="0"
+    description="Remove each object this long after spawning (s, whole number); 0: never"/>
 <arg name="run" default="manual" description="Label in the results file"/>
 <arg name="results" default="$(env HOME)/.ros/sorter_results.csv"
     description="Results CSV"/>
@@ -21,6 +23,7 @@ Needs sim.launch.xml running. Ends when pick_place ends.-->
     <param name="gap" value="$(var gap)"/>
     <param name="seed" value="$(var seed)"/>
     <param name="count" value="$(var count)"/>
+    <param name="remove_after" value="$(var remove_after)"/>
 </node>
 
 <node pkg="sorter_control" exec="tracker" output="screen">

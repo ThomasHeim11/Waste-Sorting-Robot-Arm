@@ -33,7 +33,8 @@ parts together: the torso, and a UR5e arm standing on it.-->
   <!--The UR macro. It writes all the arm's links and joints when called.-->
   <xacro:include filename="$(find ur_description)/urdf/ur_macro.xacro"/>
 
-  <!--Which UR model. All four parameter files come from this folder.-->
+  <!--Which UR model. Three parameter files come from this folder; the joint
+  limits come from our own config/joint_limits.yaml (narrower, same speeds).-->
   <xacro:property name="ur_type" value="ur5e"/>
   <xacro:property name="ur_config" value="$(find ur_description)/config/${ur_type}"/>
 
@@ -42,7 +43,7 @@ parts together: the torso, and a UR5e arm standing on it.-->
   force_abs_paths gives the meshes full file paths, because Gazebo
   can't resolve package:// URIs without extra setup.-->
   <xacro:ur_robot name="ur" tf_prefix="" parent="torso_link"
-                  joint_limits_parameters_file="${ur_config}/joint_limits.yaml"
+                  joint_limits_parameters_file="$(find sorter_description)/config/joint_limits.yaml"
                   kinematics_parameters_file="${ur_config}/default_kinematics.yaml"
                   physical_parameters_file="${ur_config}/physical_parameters.yaml"
                   visual_parameters_file="${ur_config}/visual_parameters.yaml"

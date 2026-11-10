@@ -1,17 +1,18 @@
 """
 Put a stream of waste objects on the moving belt, replacing the last one.
 
-Removes the objects from the last run, then plans `count` objects in a
-row, `gap` apart along the belt. Each has a random class and a random
-place across it, from `seed`: the same seed always gives the same stream.
-The whole row is written to a record file first (name, class and pose of
-each object), so pick_place knows how many are coming; that file is the
-ground truth for metrics.py.
+Plans `count` objects in a row, `gap` apart along the belt. Each has a
+random class and a random place across it, from `seed`: the same seed
+always gives the same stream. The whole row is written to a record file
+first (name, class and pose of each object), so pick_place knows how many
+are coming; that file is the ground truth for metrics.py. Then it removes
+the objects from the last run.
 
 The belt is too short for the whole row, so the spawner keeps running:
 the objects that fit are spawned at once, the rest at the belt's upstream
 end, each when the belt has made room for it. It stops when the last one
-is spawned.
+is spawned. For long runs, it can remove each object a set time after
+spawning it, so the bins do not overflow.
 
 The belt is stopped first, in case the last run was stopped while it ran.
 
@@ -105,6 +106,9 @@ class Spawner(Node):
         # The file the stream is written to (JSON).
         self.declare_parameter(
             'record', os.path.expanduser('~/.ros/sorter_objects.json'))
+        # Remove each object this long after it was spawned (sim s); 0 keeps them all.
+        # For long runs: a bin holds about 50 objects. By then the metric has measured it.
+        self.remove_after = self.declare_parameter('remove_after', 0).value
 
         self.spawn_client = self.create_client(
             SpawnEntity, '/world/sorting/create')
@@ -155,6 +159,7 @@ class Spawner(Node):
         belt, so the gaps stay the same whatever the speed.
         """
         travelled, last = 0.0, self.get_clock().now()
+        spawned = []  # (spawn time, name), oldest first, for remove_old()
         for name, (cls, x, y, yaw) in zip(names, objects):
             # The objects move towards -y, so its place is now y - travelled.
             while y - travelled > SPAWN_Y:
@@ -162,7 +167,10 @@ class Spawner(Node):
                 now = self.get_clock().now()
                 travelled += self.belt_speed * (now - last).nanoseconds / 1e9
                 last = now
-            if not self.spawn(name, cls, x, y - travelled, yaw):
+                self.remove_old(spawned)
+            if self.spawn(name, cls, x, y - travelled, yaw):
+                spawned.append((self.get_clock().now(), name))
+            else:
                 self.get_logger().error(f'Could not spawn {name} ({cls}).')
 
     def stop_belt(self):
@@ -172,22 +180,27 @@ class Spawner(Node):
             self.belt.publish(Float64(data=0.0))
             time.sleep(0.2)
 
-    def remove_last(self, record):
-        """
-        Remove the objects listed in the record file, if there is one.
-
-        Return the first object number after theirs, for the new names.
-        """
+    def read_last(self, record):
+        """Return the objects listed in the last record file, or none if there is no file."""
         if not os.path.exists(record):
-            return 0
+            return []
         with open(record) as f:
-            last = json.load(f)
-        for obj in last:
-            request = DeleteEntity.Request()
-            request.entity.name = obj['name']
-            request.entity.type = Entity.MODEL
-            self.call(self.remove_client, request)
-        return max((int(o['name'].split('_')[1]) + 1 for o in last), default=0)
+            return json.load(f)
+
+    def remove(self, name):
+        """Remove one object from Gazebo."""
+        request = DeleteEntity.Request()
+        request.entity.name = name
+        request.entity.type = Entity.MODEL
+        self.call(self.remove_client, request)
+
+    def remove_old(self, spawned):
+        """Remove the objects spawned more than remove_after ago (sim s), oldest first."""
+        if self.remove_after <= 0:
+            return
+        now = self.get_clock().now()
+        while spawned and (now - spawned[0][0]).nanoseconds / 1e9 > self.remove_after:
+            self.remove(spawned.pop(0)[1])
 
     def spawn(self, name, cls, x, y, yaw):
         """Spawn one object of class `cls`, standing on the belt."""
@@ -214,19 +227,23 @@ class Spawner(Node):
         return self.call(self.spawn_client, request)
 
     def run(self):
-        """Replace the last stream: record the new one, then spawn it."""
+        """Replace the last stream: record the new one, remove the old one, then spawn."""
         self.stop_belt()
         record = self.get_parameter('record').value
         objects = self.plan_row(self.get_parameter('seed').value,
                                 self.get_parameter('count').value,
                                 self.get_parameter('gap').value)
 
-        # New names after the last stream's: Gazebo removes the old objects
-        # a moment later, and a name still in use cannot be spawned.
-        first = self.remove_last(record)
+        # The last stream's objects, read before the record is overwritten.
+        # New names after theirs: Gazebo removes the old objects a moment later,
+        # and a name still in use cannot be spawned.
+        last = self.read_last(record)
+        first = max((int(o['name'].split('_')[1]) + 1 for o in last), default=0)
         names = [f'obj_{first + i}' for i in range(len(objects))]
 
-        # The whole row first, so pick_place knows how many are coming.
+        # The whole row first, so pick_place knows how many are coming. Before the
+        # old objects go: pick_place reads it 5 s after the launch, and removing
+        # up to 360 old objects can take longer than that.
         os.makedirs(os.path.dirname(record), exist_ok=True)
         with open(record, 'w') as f:
             json.dump([{'name': name, 'class': cls, 'x': x,
@@ -235,6 +252,8 @@ class Spawner(Node):
                       f, indent=2)
         self.get_logger().info(
             f'stream: {len(objects)} objects, written to {record}')
+        for obj in last:
+            self.remove(obj['name'])
         self.stream(names, objects)
         self.get_logger().info('stream: all objects spawned')
 
