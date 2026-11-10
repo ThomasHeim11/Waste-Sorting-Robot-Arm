@@ -42,16 +42,16 @@ file, at the world origin.-->
     </model>
 
     <!--What the belt stands on. Only there so the belt isn't floating.
-    Its top is at z = 0.3.-->
+    Its top is at z = 0.3. It runs from y = -1.25 to 1.85, like the belt.-->
     <model name="belt_stand">
       <static>true</static>
-      <pose>0.4 0 0.15 0 0 0</pose>
+      <pose>0.4 0.3 0.15 0 0 0</pose>
       <link name="link">
         <collision name="collision">
-          <geometry><box><size>0.3 2.5 0.3</size></box></geometry>
+          <geometry><box><size>0.3 3.1 0.3</size></box></geometry>
         </collision>
         <visual name="visual">
-          <geometry><box><size>0.3 2.5 0.3</size></box></geometry>
+          <geometry><box><size>0.3 3.1 0.3</size></box></geometry>
           <material><diffuse>0.5 0.5 0.5 1</diffuse></material>
         </visual>
       </link>
@@ -60,18 +60,21 @@ file, at the world origin.-->
     <!--The conveyor belt, built on Gazebo's conveyor example. It runs
     across in front of the arm, along y. The belt surface is at z = 0.4.
     Speed is set on /model/conveyor/link/base_link/track_cmd_vel (m/s).
-    It starts at 0, so until something publishes a speed it is a table.-->
+    It starts at 0, so until something publishes a speed it is a table.
+    It runs from y = -1.25 (the downstream end, at the arm) to y = 1.85. The upstream
+    0.33 m (y > 1.52) is out of the camera's view: new objects are spawned there, so
+    they ride at belt speed before they are first seen.-->
     <model name="conveyor">
       <static>true</static>
       <!--Turned 90 degrees (yaw = pi/2), because the belt moves along its
       own x and we want it to run along the world's y.-->
-      <pose>0.4 0 0.35 0 0 1.570796327</pose>
+      <pose>0.4 0.3 0.35 0 0 1.570796327</pose>
       <link name="base_link">
 
         <!--The belt surface. The friction settings are from Gazebo's
         example. They make objects grip the belt and ride along.-->
         <collision name="belt_collision">
-          <geometry><box><size>2.5 0.3 0.1</size></box></geometry>
+          <geometry><box><size>3.1 0.3 0.1</size></box></geometry>
           <surface>
             <friction>
               <ode><mu>0.7</mu><mu2>150</mu2><fdir1>0 1 0</fdir1></ode>
@@ -79,13 +82,13 @@ file, at the world origin.-->
           </surface>
         </collision>
         <visual name="belt_visual">
-          <geometry><box><size>2.5 0.3 0.1</size></box></geometry>
+          <geometry><box><size>3.1 0.3 0.1</size></box></geometry>
           <material><diffuse>0.15 0.15 0.15 1</diffuse></material>
         </visual>
 
         <!--A roller at each end, so the ends are round like a real belt.-->
         <collision name="roller_front_collision">
-          <pose>1.25 0 0 -1.570796327 0 0</pose>
+          <pose>1.55 0 0 -1.570796327 0 0</pose>
           <geometry><cylinder><length>0.3</length><radius>0.05</radius></cylinder></geometry>
           <surface>
             <friction>
@@ -94,13 +97,13 @@ file, at the world origin.-->
           </surface>
         </collision>
         <visual name="roller_front_visual">
-          <pose>1.25 0 0 -1.570796327 0 0</pose>
+          <pose>1.55 0 0 -1.570796327 0 0</pose>
           <geometry><cylinder><length>0.3</length><radius>0.05</radius></cylinder></geometry>
           <material><diffuse>0.15 0.15 0.15 1</diffuse></material>
         </visual>
 
         <collision name="roller_back_collision">
-          <pose>-1.25 0 0 -1.570796327 0 0</pose>
+          <pose>-1.55 0 0 -1.570796327 0 0</pose>
           <geometry><cylinder><length>0.3</length><radius>0.05</radius></cylinder></geometry>
           <surface>
             <friction>
@@ -109,7 +112,7 @@ file, at the world origin.-->
           </surface>
         </collision>
         <visual name="roller_back_visual">
-          <pose>-1.25 0 0 -1.570796327 0 0</pose>
+          <pose>-1.55 0 0 -1.570796327 0 0</pose>
           <geometry><cylinder><length>0.3</length><radius>0.05</radius></cylinder></geometry>
           <material><diffuse>0.15 0.15 0.15 1</diffuse></material>
         </visual>

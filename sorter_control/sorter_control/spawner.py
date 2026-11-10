@@ -55,10 +55,11 @@ OBJECTS = {
 # the camera's view.
 AREA_X = (0.33, 0.47)
 
-# The row starts where new objects are spawned, just inside the belt's upstream end
-# (y = 1.25): even at 0.6 m/s, the arm can reach the first one from the waiting pose.
-START_Y = 1.10
-SPAWN_Y = 1.10
+# New objects are spawned out of the camera's view (it sees the belt up to y = 1.52),
+# so they speed up to belt speed before the first image. Spawned at rest in view, an
+# object lagged 2-3 cm behind the tracker's prediction at 0.6 m/s.
+START_Y = 1.65
+SPAWN_Y = 1.65
 
 # Default gap along the belt (m): at the baseline 0.1 m/s, an object every 7 s.
 # One pick takes 6.0-6.8 s, so the arm keeps up. Other speeds: speed x 7 s.

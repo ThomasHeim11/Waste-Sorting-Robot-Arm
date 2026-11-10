@@ -28,8 +28,8 @@ from std_msgs.msg import Float64, String
 from vision_msgs.msg import Detection3DArray
 
 # Objects further downstream than this are out of the camera's view (m).
-# Glass's top leaves the view at y +0.37; plus half its size: +0.42.
-EDGE_Y = 0.42
+# Glass's top leaves the view at y +0.57; plus half its size: +0.62.
+EDGE_Y = 0.62
 
 # A track predicted in the view but not seen for this long is hidden (s).
 # Objects in view are seen many times a second, so this hides false detections.

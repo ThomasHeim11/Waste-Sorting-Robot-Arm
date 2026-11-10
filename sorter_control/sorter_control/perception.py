@@ -37,6 +37,7 @@ import rclpy
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.parameter import Parameter
+from rclpy.qos import QoSProfile
 from rclpy.time import Time
 from sensor_msgs.msg import CameraInfo, Image
 from tf2_geometry_msgs import do_transform_point
@@ -88,9 +89,12 @@ class Perception(Node):
 
         # Colour and depth images from the same camera. The synchronizer
         # pairs the two that were taken at the same time.
-        colour = Subscriber(self, Image, '/camera/image')
-        depth = Subscriber(self, Image, '/camera/depth_image')
-        self.sync = ApproximateTimeSynchronizer([colour, depth], 10, 0.05)
+        # Queue of 1: only the newest image is kept. When perception falls behind, it skips
+        # old images instead of queueing them; a queue of 10 let the lag grow to 1 s.
+        newest = QoSProfile(depth=1)
+        colour = Subscriber(self, Image, '/camera/image', qos_profile=newest)
+        depth = Subscriber(self, Image, '/camera/depth_image', qos_profile=newest)
+        self.sync = ApproximateTimeSynchronizer([colour, depth], 2, 0.05)
         self.sync.registerCallback(self.on_images)
 
         # The camera's lens model, filled in from the first camera_info.

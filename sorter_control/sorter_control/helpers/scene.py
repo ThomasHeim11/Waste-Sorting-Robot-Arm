@@ -48,7 +48,8 @@ class Scene:
         The objects are left out, since the gripper must reach them.
         """
         # Name: (size x, y, z), (centre x, y, z). Belt box: floor to surface.
-        # The belt is centred on y = 0, so it is twice as long as its end's distance.
+        # The belt where the arm works: y = -1.25 to 1.25. Upstream of that (in the world
+        # up to y = 1.85), the arm never goes.
         boxes = {'belt': ((belt_width, -2 * belt_end_y, belt_z), (belt_x, 0.0, belt_z / 2))}
         for name, (x, y) in bins.items():
             size = (2 * bin_half, 2 * bin_half, bin_top)
