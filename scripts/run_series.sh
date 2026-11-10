@@ -139,11 +139,15 @@ SIM_PID=""
 RUN_PID=""
 WATCH_PID=""
 CAM_PID=""
+# A second Ctrl+C (or closing the terminal) must not cut the cleanup short: pick_place
+# hangs in MoveIt's shutdown, and only stop()'s final kill -KILL ends it.
 cleanup() {
+    trap '' INT TERM HUP
+    echo "== stopping (up to 40 s, Ctrl+C is ignored now)"
     stop $WATCH_PID $CAM_PID $RUN_PID $SIM_PID
 }
 trap cleanup EXIT
-trap 'exit 130' INT TERM
+trap 'exit 130' INT TERM HUP
 
 echo "== $SETTING: speeds [$SPEEDS], seeds [$SEEDS]"
 SIM_PID=$(start "$LOGS/${SETTING}_sim.log" \

@@ -209,7 +209,13 @@ class Arm:
         state = RobotState(self.moveit.get_robot_model())
         state.set_joint_group_positions('arm', np.array(seed))
         # Solve IK for the grasp point, with up to 1 s to find a solution.
+        start = time.monotonic()
         if not state.set_from_ik('arm', goal, 'grasp_point', 1.0):
+            # For the log: the target, the wrist_3 start guess and how long IK searched.
+            self.node.get_logger().warning(
+                f'IK: no solution for ({x:.3f}, {y:.3f}, {z:.3f}, '
+                f'yaw {math.degrees(yaw):.0f} deg), wrist_3 from {math.degrees(seed[5]):.0f} deg, '
+                f'{time.monotonic() - start:.2f} s')
             return None
         state.update()
         return state

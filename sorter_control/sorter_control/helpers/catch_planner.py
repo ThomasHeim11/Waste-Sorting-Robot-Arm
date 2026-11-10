@@ -90,14 +90,15 @@ class CatchPlanner:
         TOO_LATE if it will have left the pick zone. None if no plan was found: try again later.
         """
         # The catch point and the lead time depend on each other: a few rounds settle them.
-        y = min(self.predict(track, now)[1], self.pick_start)
+        y = min(max(self.predict(track, now)[1], self.pick_end), self.pick_start)
         for _ in range(3):
             # A longer way for the arm needs more time.
             lead = self.lead(track, y)
             if lead is None:
                 return None
-            # Where the object is when the arm can be there, but not before the pick zone.
-            y = min(self.predict(track, now + lead)[1], self.pick_start)
+            # Where the object is when the arm can be there, kept inside the pick zone:
+            # a point past its end is out of reach, and IK would search for 1 s in vain.
+            y = min(max(self.predict(track, now + lead)[1], self.pick_end), self.pick_start)
         y = self.predict(track, now + lead)[1]
         # Past the end of the pick zone by then: too late.
         if y < self.pick_end:

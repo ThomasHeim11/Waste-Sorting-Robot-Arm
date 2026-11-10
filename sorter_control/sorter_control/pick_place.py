@@ -32,7 +32,7 @@ from sorter_control.perception import SIZES
 from std_msgs.msg import Float64, String
 from vision_msgs.msg import Detection3DArray
 
-# Steps that fail before the object is held: the run goes on.
+# Steps that fail before the object is held: there is nothing to let go.
 EARLY_STEPS = ('above the catch point', 'down on time', 'check the grip')
 
 
@@ -350,8 +350,11 @@ class PickPlace(Node):
             track, catch_y, catch_t = chosen
             self.mark_done(track)
             failed = self.catch_one(track, catch_y, catch_t)
+            # Failed while holding it (e.g. no lift found): let it go and go on with the
+            # next object, so one failure does not end the run. It counts as dropped.
             if failed and failed not in EARLY_STEPS:
-                break  # failed while holding it: stop the run
+                self.gripper.grip(MAX_WIDTH)
+                self.scene.detach()
         self.set_belt(0.0)
 
 

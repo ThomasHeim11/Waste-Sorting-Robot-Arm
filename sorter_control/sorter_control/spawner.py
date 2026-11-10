@@ -55,9 +55,9 @@ OBJECTS = {
 # the camera's view.
 AREA_X = (0.33, 0.47)
 
-# The row starts in the see zone, ahead of the pick zone.
-# New objects are spawned just inside the belt's upstream end (y = 1.25).
-START_Y = 0.75
+# The row starts where new objects are spawned, just inside the belt's upstream end
+# (y = 1.25): even at 0.6 m/s, the arm can reach the first one from the waiting pose.
+START_Y = 1.10
 SPAWN_Y = 1.10
 
 # Default gap along the belt (m): at the baseline 0.1 m/s, an object every 7 s.
