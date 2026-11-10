@@ -266,6 +266,10 @@ class PickPlace(Node):
         name = track['class']
         now = self.sim_clock.seconds()
         x, y = self.planner.predict(track, now)
+        # Debug (temporary): the track's last detection, its time, and the prediction now.
+        self.get_logger().info(
+            f"{name}: last seen at y {track['y']:.3f} (t {track['t']:.3f}), now {now:.3f}, "
+            f'predicted y {y:.3f}')
         # Start its CSV row: where the tracker says it is, and the catch point.
         self.metrics.start(name, x, y, now)
         self.metrics.goal(track['x'], catch_y)

@@ -131,7 +131,12 @@ class Metrics:
         keeps the read (about 0.2 s) from delaying the grip itself.
         It is the pick's only read: it also matches the object and measures earlier ones.
         """
+        before = self.clock.seconds()
         positions, stamp = gazebo_positions()
+        after = self.clock.seconds()
+        # Debug (temporary): Gazebo's own time should lie between the two ROS clock readings.
+        self.clock.node.get_logger().info(
+            f'Gazebo read: Gazebo time {stamp:.3f}, ROS time {before:.3f} to {after:.3f}')
         self.identify(self.row, positions, stamp)
         self.settle(positions, stamp)
         here = positions.get(self.row['object'])
@@ -184,6 +189,9 @@ class Metrics:
             object=obj['name'], true_class=obj['class'],
             start_x=round(start[0], 4), start_y=round(start[1], 4),
             detect_error_mm=mm(here, start))
+        # Debug (temporary): the predicted and the true position along the belt, at Gazebo's time.
+        self.clock.node.get_logger().info(
+            f"metric {obj['name']}: predicted y {here[1]:.3f}, Gazebo y {start[1]:.3f}")
 
     def grasp(self, actual, contact_time):
         """
