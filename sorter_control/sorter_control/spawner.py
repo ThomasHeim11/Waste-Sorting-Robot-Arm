@@ -11,8 +11,8 @@ the objects from the last run.
 The belt is too short for the whole row, so the spawner keeps running:
 the objects that fit are spawned at once, the rest at the belt's upstream
 end, each when the belt has made room for it. It stops when the last one
-is spawned. For long runs, it can remove each object a set time after
-spawning it, so the bins do not overflow.
+is spawned. For long runs, it removes each object some time after it lands in a bin
+or on the floor, as a real line empties its bins, so the bins do not overflow.
 
 The belt is stopped first, in case the last run was stopped while it ran.
 
@@ -39,6 +39,7 @@ from rclpy.node import Node
 from rclpy.parameter import Parameter
 from ros_gz_interfaces.msg import Entity
 from ros_gz_interfaces.srv import DeleteEntity, SpawnEntity
+from sorter_control.helpers.metrics import gazebo_positions
 from sorter_control.perception import SIZES
 from std_msgs.msg import Float64
 
@@ -107,8 +108,9 @@ class Spawner(Node):
         # The file the stream is written to (JSON).
         self.declare_parameter(
             'record', os.path.expanduser('~/.ros/sorter_objects.json'))
-        # Remove each object this long after it was spawned (sim s); 0 keeps them all.
-        # For long runs: a bin holds about 50 objects. By then the metric has measured it.
+        # Remove each object this long after it lands in a bin or on the floor (sim s); 0 keeps
+        # them all. This empties the bins, as a real line does: about 7 tall glasses fill the
+        # glass bin. The metric measures where an object ended within one pick, long before.
         self.remove_after = self.declare_parameter('remove_after', 0).value
 
         self.spawn_client = self.create_client(
@@ -160,7 +162,7 @@ class Spawner(Node):
         belt, so the gaps stay the same whatever the speed.
         """
         travelled, last = 0.0, self.get_clock().now()
-        spawned = []  # (spawn time, name), oldest first, for remove_old()
+        landed = {}  # name -> sim time first seen in a bin or on the floor, for empty_bins()
         for name, (cls, x, y, yaw) in zip(names, objects):
             # The objects move towards -y, so its place is now y - travelled.
             while y - travelled > SPAWN_Y:
@@ -168,11 +170,10 @@ class Spawner(Node):
                 now = self.get_clock().now()
                 travelled += self.belt_speed * (now - last).nanoseconds / 1e9
                 last = now
-                self.remove_old(spawned)
-            if self.spawn(name, cls, x, y - travelled, yaw):
-                spawned.append((self.get_clock().now(), name))
-            else:
+            if not self.spawn(name, cls, x, y - travelled, yaw):
                 self.get_logger().error(f'Could not spawn {name} ({cls}).')
+            # Each new object: empty what has lain in the bins long enough.
+            self.empty_bins(landed)
 
     def stop_belt(self):
         """Stop the belt, so the new objects lie still until a run starts it."""
@@ -195,13 +196,24 @@ class Spawner(Node):
         request.entity.type = Entity.MODEL
         self.call(self.remove_client, request)
 
-    def remove_old(self, spawned):
-        """Remove the objects spawned more than remove_after ago (sim s), oldest first."""
+    def empty_bins(self, landed):
+        """
+        Remove the objects that have lain in a bin or on the floor for remove_after (sim s).
+
+        landed: name -> the sim time it was first seen there (s). Objects still on the belt
+        are never removed.
+        """
         if self.remove_after <= 0:
             return
-        now = self.get_clock().now()
-        while spawned and (now - spawned[0][0]).nanoseconds / 1e9 > self.remove_after:
-            self.remove(spawned.pop(0)[1])
+        now = self.get_clock().now().nanoseconds / 1e9
+        positions, _ = gazebo_positions()
+        for name, pose in positions.items():
+            # Below the belt's surface: in a bin (its top is level with the belt) or on the floor.
+            if name.startswith('obj_') and pose[2] < self.belt_z:
+                landed.setdefault(name, now)
+        for name in [n for n, t in landed.items() if now - t > self.remove_after]:
+            self.remove(name)
+            del landed[name]
 
     def spawn(self, name, cls, x, y, yaw):
         """Spawn one object of class `cls`, standing on the belt."""

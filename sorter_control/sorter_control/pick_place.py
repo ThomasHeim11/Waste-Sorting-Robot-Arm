@@ -90,7 +90,7 @@ class PickPlace(Node):
         # constant tau = 1 / (Kp x update rate) (Gazebo moves a joint at Kp x error x update
         # rate) and has settled after 3 tau; MoveIt then reports the move done REPORT_DELAY later.
         tau = 1 / (kp * update_rate)
-        self.settle_margin = 3 * tau + REPORT_DELAY
+        settle_margin = 3 * tau + REPORT_DELAY
         self.idle_timeout = self.declare_parameter('idle_timeout', 60.0).value
 
         # The helpers.
@@ -108,7 +108,7 @@ class PickPlace(Node):
             belt_speed=self.belt_speed, belt_z=self.belt_z,
             belt_clearance=self.belt_clearance, grip_depth=grip_depth,
             catch_above=catch_above, close_time=self.close_time,
-            lift_time=lift_time, settle_margin=self.settle_margin,
+            lift_time=lift_time, settle_margin=settle_margin,
             pick_start=wait[1], pick_end=self.belt_end_y + end_margin,
             largest_half=max(max(size[:2]) for size in SIZES.values()) / 2)
         # One CSV row per object.
@@ -237,7 +237,7 @@ class PickPlace(Node):
         # Closing from fully open takes close_time; the fingers touch the object part of the way.
         # Be down that much before the object's centre arrives, and settle_margin earlier still.
         touch = (MAX_WIDTH - width) / (MAX_WIDTH - close_width) * self.close_time
-        down_at = catch_t - touch - self.settle_margin
+        down_at = catch_t - touch - self.planner.settle_margin
         # The real fingers touch this much later than the command. Only the metric uses it.
         grip_lag = self.gripper.lag(width, close_width)
 
