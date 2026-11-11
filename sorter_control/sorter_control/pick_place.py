@@ -24,13 +24,18 @@ from rclpy.time import Time
 from rclpy.wait_for_message import wait_for_message
 from sorter_control.helpers.catch_planner import BELT_DIR, CatchPlanner, TOO_LATE
 from sorter_control.helpers.gripper import Gripper, MAX_WIDTH
-from sorter_control.helpers.metrics import Metrics
+from sorter_control.helpers.metrics import Metrics, gazebo_positions
 from sorter_control.helpers.motion import Arm
 from sorter_control.helpers.scene import Scene
 from sorter_control.helpers.sim_clock import SimClock
 from sorter_control.perception import SIZES
 from std_msgs.msg import Float64, String
 from vision_msgs.msg import Detection3DArray
+
+# How late MoveIt reports a move done, beyond the joints settling (s): it waits for the
+# controller's result. Measured at Kp 1.0 in run mb_measure: up to 0.091 s late, minus 3 tau
+# (0.03 s), rounded up.
+REPORT_DELAY = 0.07
 
 # Steps that fail before the object is held: there is nothing to let go.
 EARLY_STEPS = ('above the catch point', 'down on time', 'check the grip')
@@ -78,12 +83,14 @@ class PickPlace(Node):
         wait_z = self.declare_parameter('wait_z', 0.65).value
         wait = (belt_x, wait_y, wait_z)
         end_margin = self.declare_parameter('end_margin', 0.10).value
-        # Times (s), measured plus a margin: the arm reports a move done 0.2-0.4 s late
-        # (settle_margin), down ~0.7 s, lift ~1.6 s.
+        # Times (s). The gripper closes in close_time; the lift takes about lift_time.
         self.close_time = self.declare_parameter('close_time', 0.3).value
-        self.settle_margin = self.declare_parameter('settle_margin', 0.6).value
-        down_time = self.declare_parameter('down_time', 1.0).value
         lift_time = self.declare_parameter('lift_time', 2.0).value
+        # How late the arm can be at the grip (s): it follows its trajectory with the time
+        # constant tau = 1 / (Kp x update rate) (Gazebo moves a joint at Kp x error x update
+        # rate) and has settled after 3 tau; MoveIt then reports the move done REPORT_DELAY later.
+        tau = 1 / (kp * update_rate)
+        self.settle_margin = 3 * tau + REPORT_DELAY
         self.idle_timeout = self.declare_parameter('idle_timeout', 60.0).value
 
         # The helpers.
@@ -100,7 +107,7 @@ class PickPlace(Node):
             self.arm, self.scene, self.sim_clock,
             belt_speed=self.belt_speed, belt_z=self.belt_z,
             belt_clearance=self.belt_clearance, grip_depth=grip_depth,
-            catch_above=catch_above, close_time=self.close_time, down_time=down_time,
+            catch_above=catch_above, close_time=self.close_time,
             lift_time=lift_time, settle_margin=self.settle_margin,
             pick_start=wait[1], pick_end=self.belt_end_y + end_margin,
             largest_half=max(max(size[:2]) for size in SIZES.values()) / 2)
@@ -281,6 +288,43 @@ class PickPlace(Node):
             self.get_logger().info(f'{name}: in its bin.')
         return failed
 
+    def calibrate(self):
+        """
+        Return the time a catch spends beyond its planned moves (s), from one practice catch.
+
+        Planning, the collision check and the Gazebo read take time that the plans leave out.
+        Done in the air before the belt starts: from a bin to an imaginary glass, the tallest
+        object, standing at the start of the pick zone.
+        """
+        # Start over a bin, as a real catch does.
+        bin_x, bin_y = self.bins['plastic']
+        self.arm.move_to(bin_x, bin_y, self.bin_top + self.release_above, 0.0, self.arm.free)
+        length, width, height = SIZES['glass']
+        x, y = self.arm.wait[0], self.planner.pick_start
+        start = self.sim_clock.seconds()
+        track = {'id': '', 'class': 'glass', 'x': x, 'y': y, 't': start,
+                 'top_z': self.belt_z + height, 'length': length, 'width': width, 'yaw': 0.0}
+        # The same steps as a real catch, up to the start of the move down.
+        # catch_point() plans the lead three rounds; the glass stands still, so y stays.
+        for _ in range(3):
+            if self.planner.lead(track, y) is None:
+                return 0.0
+        self.planner.others = []
+        self.planner.can_grip(track, y, start)
+        above_z = self.planner.approach_z(track, y, start)
+        yaw = self.arm.grasp_yaw()
+        self.arm.move_to(x, y, above_z, yaw, self.arm.free)
+        gazebo_positions()
+        # Plan the move down, as move_to() does before it waits to start; it does not run.
+        down = self.arm.ik_state(x, y, self.planner.grasp_z(track), yaw)
+        self.arm.wait_until_still()
+        self.arm.group.set_start_state_to_current_state()
+        self.arm.group.set_goal_state(robot_state=down)
+        if self.arm.plan(self.arm.line) is None:
+            return 0.0
+        # The time used beyond the planned move above: what lead() leaves out.
+        return max(0.0, self.sim_clock.seconds() - start - self.planner.travel)
+
     def catch_all(self):
         """
         Sort the belt: catch the object furthest downstream, until all are done.
@@ -295,6 +339,9 @@ class PickPlace(Node):
             if self.arm.move_to(*self.arm.wait, 0.0, self.arm.free):
                 break
             time.sleep(1.0)
+        # How long a catch takes beyond its plans: catch points get that much time to spare.
+        self.planner.overhead = self.calibrate()
+        self.get_logger().info(f'catch overhead {self.planner.overhead:.3f} s')
         self.metrics.begin()
         self.set_belt(self.belt_speed)
 

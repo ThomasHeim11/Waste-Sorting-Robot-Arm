@@ -24,7 +24,7 @@ class CatchPlanner:
     """Catch points, grip heights and the collision check with other objects."""
 
     def __init__(self, arm, scene, clock, *, belt_speed, belt_z, belt_clearance, grip_depth,
-                 catch_above, close_time, down_time, lift_time, settle_margin,
+                 catch_above, close_time, lift_time, settle_margin,
                  pick_start, pick_end, largest_half):
         """Remember the helpers and the values; pick_place.py declares and explains them."""
         self.arm = arm
@@ -36,7 +36,9 @@ class CatchPlanner:
         self.grip_depth = grip_depth
         self.catch_above = catch_above
         self.close_time = close_time
-        self.down_time = down_time
+        # The planned times of the last move above and move down (s), from lead().
+        self.travel = 0.0
+        self.down_time = 0.0
         self.lift_time = lift_time
         self.settle_margin = settle_margin
         self.pick_start = pick_start
@@ -46,6 +48,9 @@ class CatchPlanner:
         self.under = (GRIPPER_HALF[0] + largest_half, GRIPPER_HALF[1] + largest_half)
         # The other objects during the current catch: obstacles for its moves.
         self.others = []
+        # Time a catch spends beyond its planned moves (s): planning, the collision check and
+        # the Gazebo read. Measured by pick_place's calibrate() before the run starts.
+        self.overhead = 0.0
 
     def predict(self, track, t):
         """Return where a tracked object is at sim time t (s): (x, y)."""
@@ -75,13 +80,14 @@ class CatchPlanner:
         """
         Return the time the arm needs to catch an object at y along the belt (s), or None.
 
-        MoveIt's planned time to above the object, then going down, settling and closing.
+        MoveIt's planned times to above the object and down to it, then settling and closing.
         """
         z = track['top_z'] + self.catch_above
-        travel = self.arm.travel_time(track['x'], y, z, self.arm.grasp_yaw())
-        if travel is None:
+        times = self.arm.travel_time(track['x'], y, z, self.grasp_z(track), self.arm.grasp_yaw())
+        if times is None:
             return None
-        return travel + self.down_time + self.settle_margin + self.close_time
+        self.travel, self.down_time = times
+        return self.travel + self.overhead + self.down_time + self.settle_margin + self.close_time
 
     def catch_point(self, track, now):
         """

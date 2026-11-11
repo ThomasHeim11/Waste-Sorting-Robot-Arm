@@ -220,19 +220,28 @@ class Arm:
         state.update()
         return state
 
-    def travel_time(self, x, y, z, yaw):
+    def travel_time(self, x, y, z, down_z, yaw):
         """
-        Return how long a move from here to (x, y, z) takes (s), or None if there is no way.
+        Return how long the move above (x, y, z) and the move down to down_z take (s), or None.
 
-        Plans the move without running it. OMPL searches at random, so the real move can differ.
+        Plans both without running them. OMPL searches at random, so the real move can differ.
         """
-        state = self.ik_state(x, y, z, yaw)
-        if state is None:
+        above = self.ik_state(x, y, z, yaw)
+        down = self.ik_state(x, y, down_z, yaw)
+        if above is None or down is None:
             return None
         self.group.set_start_state_to_current_state()
-        self.group.set_goal_state(robot_state=state)
-        plan = self.plan(self.free)
-        return None if plan is None else plan.trajectory.duration
+        self.group.set_goal_state(robot_state=above)
+        over = self.plan(self.free)
+        if over is None:
+            return None
+        # The move down: a straight line from above the object.
+        self.group.set_start_state(robot_state=above)
+        self.group.set_goal_state(robot_state=down)
+        lower = self.plan(self.line)
+        if lower is None:
+            return None
+        return over.trajectory.duration, lower.trajectory.duration
 
     def move_to(self, x, y, z, yaw, params, finish_at=None):
         """Move the grasp point to (x, y, z) pointing down; with finish_at, end then."""
