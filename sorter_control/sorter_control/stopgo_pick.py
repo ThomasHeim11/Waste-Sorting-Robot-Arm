@@ -113,9 +113,10 @@ class StopGoPickPlace(PickPlace):
             # Zone empty or nothing grippable: the belt starts again.
             if chosen is None:
                 return
-            track, y, catch_t = chosen
+            track, y, _ = chosen
             self.mark_done(track)
-            failed = self.catch_one(track, y, catch_t)
+            # The object stands still: close as soon as the gripper is down, with no wait.
+            failed = self.catch_one(track, y, self.sim_clock.seconds())
             # Failed while holding the object: let it go, and go on.
             if failed and failed not in EARLY_STEPS:
                 self.gripper.grip(MAX_WIDTH)
