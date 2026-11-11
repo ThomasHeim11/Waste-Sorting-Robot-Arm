@@ -243,7 +243,9 @@ class PickPlace(Node):
              lambda: self.metrics.expect(catch_t)),
             ('down on time',
              lambda: self.arm.move_to(
-                 x, y, grasp_z, yaw, self.arm.line, finish_at=down_at)),
+                 x, y, grasp_z, yaw, self.arm.line,
+                 # A stopped belt: the object waits, so a late arm just goes down.
+                 finish_at=down_at if self.planner.belt_speed else None)),
             # Close at the planned moment. Late: close at once.
             ('wait for the object',
              lambda: self.sim_clock.wait_until(catch_t - touch) or True),

@@ -17,7 +17,7 @@ Publishes:
 import copy
 
 import rclpy
-from sorter_control.tracker import Tracker, seconds
+from sorter_control.tracker import EDGE_Y, Tracker, seconds
 from vision_msgs.msg import Detection3DArray
 
 
@@ -51,6 +51,28 @@ class StopGoTracker(Tracker):
         """Return where a tracked object is at sim time t (s): (x, y)."""
         centre = track.bbox.center.position
         return centre.x, centre.y + self.travel(t) - self.travel(seconds(track.header.stamp))
+
+    def unseen(self, track, now):
+        """
+        Return how long the belt has moved while a track was in view but not seen (s).
+
+        On a still belt an object cannot leave the view, so standing time does not count.
+        An object stopped at the view's edge, which the camera cannot see whole, is kept.
+        """
+        if self.predict(track, now)[1] <= EDGE_Y:
+            return 0.0
+        seen = seconds(track.header.stamp)
+        # Add up the moving stretches since it was seen, newest first: each speed change
+        # starts a stretch that lasts until the next change, or now. A change can come
+        # after now (the image's time), as the image arrives about 30 ms late: skip it.
+        moving, end = 0.0, now
+        for when, _, velocity in reversed(self.changes):
+            if end <= seen:
+                break
+            if velocity and when < end:
+                moving += end - max(when, seen)
+            end = min(end, when)
+        return moving
 
     def publish(self, out):
         """
