@@ -102,21 +102,18 @@ class StopGoPickPlace(PickPlace):
             chosen = None
             for track in nearest_first:
                 y = self.planner.predict(track, now)[1]
-                # MoveIt's time to reach the object, then go down and close.
-                lead = self.planner.lead(track, y)
-                if lead is None:
-                    continue
                 self.planner.others = [t for t in self.tracks if t is not track]
-                if self.planner.can_grip(track, y, now + lead):
-                    chosen = (track, y, now + lead)
+                # The belt stands still, so only the place matters, not the time.
+                if self.planner.can_grip(track, y, now):
+                    chosen = (track, y)
                     break
             # Zone empty or nothing grippable: the belt starts again.
             if chosen is None:
                 return
-            track, y, _ = chosen
+            track, y = chosen
             self.mark_done(track)
             # The object stands still: close as soon as the gripper is down, with no wait.
-            failed = self.catch_one(track, y, self.sim_clock.seconds())
+            failed = self.catch_one(track, y, now)
             # Failed while holding the object: let it go, and go on.
             if failed and failed not in EARLY_STEPS:
                 self.gripper.grip(MAX_WIDTH)
