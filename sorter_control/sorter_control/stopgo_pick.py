@@ -25,8 +25,11 @@ from sorter_control.pick_place import EARLY_STEPS, PickPlace
 
 # 5 items per batch: five fit in the pick zone (0.85 m) at 0.18 m apart.
 BATCH = 5
-# Stops the belt before the first object is this close to the end of the pick zone (m).
-STOP_MARGIN = 0.15
+# Keep the first object at least this far inside the pick zone when the belt stops (m).
+STOP_MARGIN = 0.05
+# Up to this long passes before the loop sees that the belt should stop (sim s):
+# it waits for the next camera image, which comes every 0.1 s at 10 Hz.
+LOOP_TIME = 0.1
 # Give up if no batch has arrived in this long time (sim s).
 IDLE_LIMIT = 120.0
 # The belt's speed changes at this rate (m/s^2), as a soft start and stop.
@@ -59,12 +62,16 @@ class StopGoPickPlace(PickPlace):
                 if self.planner.predict(t, now)[1] <= self.planner.pick_start]
         return sorted(zone, key=lambda t: self.planner.predict(t, now)[1])
 
-    def log_offset(self, now):
+    def log_offset(self):
         """
         Log how far the stopped objects are from their tracks along the belt (mm).
 
         A check that the ramp keeps objects from sliding: reading Gazebo takes about 0.2 s.
         """
+        # The tracks after the stop: those from before it miss the ramp's travel.
+        if not self.read_tracks():
+            return
+        now = self.sim_clock.seconds()
         positions, _ = gazebo_positions()
         offsets = []
         for track in self.in_zone(now):
@@ -126,8 +133,11 @@ class StopGoPickPlace(PickPlace):
         run_speed, total = self.belt_speed, len(self.metrics.truth)
         # The belt stands still at the start, so the first ramp starts from 0.
         self.planner.belt_speed = 0.0
+        # How far the belt still moves once it should stop (m): up to LOOP_TIME at full
+        # speed, then the ramp down, v^2 / (2a).
+        stop_travel = run_speed * LOOP_TIME + run_speed ** 2 / (2 * BELT_ACCEL)
         while rclpy.ok() and len(self.done) < total:
-            # Belt on until a batch is in the pick zone or the first object nears its end.
+            # Belt on until a batch will stand in the pick zone, or the first would leave it.
             self.set_speed(run_speed)
             start = self.sim_clock.seconds()
             while rclpy.ok() and self.read_tracks():
@@ -136,19 +146,20 @@ class StopGoPickPlace(PickPlace):
                 for track in list(self.tracks):
                     if self.planner.predict(track, now)[1] < self.planner.pick_end:
                         self.let_pass(track, now, 'missed')
-                zone = self.in_zone(now)
+                # Where each object will stand if the belt stops now, furthest downstream first.
+                stops = sorted(self.planner.predict(t, now)[1] + BELT_DIR * stop_travel
+                               for t in self.tracks)
+                in_zone = [y for y in stops if y <= self.planner.pick_start]
                 wanted = min(BATCH, total - len(self.done))
-                first_y = self.planner.predict(zone[0], now)[1] if zone else None
-                if len(zone) >= wanted or (
-                        first_y is not None
-                        and first_y < self.planner.pick_end + STOP_MARGIN):
+                if len(in_zone) >= wanted or (
+                        in_zone and in_zone[0] < self.planner.pick_end + STOP_MARGIN):
                     break
                 if now - start > IDLE_LIMIT:
                     self.get_logger().warning('No batch arrived.')
                     return
             # Ramp down to a stop, then sort the batch.
             self.set_speed(0.0)
-            self.log_offset(self.sim_clock.seconds())
+            self.log_offset()
             self.sort_batch()
         self.set_speed(0.0)
 

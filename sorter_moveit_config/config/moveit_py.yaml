@@ -34,6 +34,8 @@ ompl_rrtc:
     max_acceleration_scaling_factor: 1.0
 
 # Straight lines: down, up, into the bin.
+# Acceleration at 95 %: a straight line can ask a joint for slightly more than its limit
+# (seen up to 1.2 % over, wrist_1), and Pilz then refuses the whole move.
 pilz_lin:
   plan_request_params:
     planning_attempts: 1
@@ -41,4 +43,4 @@ pilz_lin:
     planner_id: "LIN"
     planning_time: 2.0
     max_velocity_scaling_factor: 1.0
-    max_acceleration_scaling_factor: 1.0
+    max_acceleration_scaling_factor: 0.95
