@@ -28,6 +28,8 @@ setup(
             'gripper = sorter_control.helpers.gripper:main',
             'pick_place = sorter_control.pick_place:main',
             'spawner = sorter_control.spawner:main',
+            'stopgo_pick = sorter_control.stopgo_pick:main',
+            'stopgo_tracker = sorter_control.stopgo_tracker:main',
             'tracker = sorter_control.tracker:main',
         ],
     },

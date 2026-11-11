@@ -15,6 +15,8 @@ Needs sim.launch.xml running. Ends when pick_place ends.-->
     description="Results CSV"/>
 <arg name="kp" default="0.1"
     description="The Kp the sim runs with, for the metric's grip lag. Write it with a decimal point"/>
+<arg name="stop_go" default="false"
+    description="true: stop-and-go belt (stopgo_tracker and stopgo_pick)"/>
 
 <let name="cell" value="$(find-pkg-share sorter_bringup)/config/cell.yaml"/>
 
@@ -26,14 +28,26 @@ Needs sim.launch.xml running. Ends when pick_place ends.-->
     <param name="remove_after" value="$(var remove_after)"/>
 </node>
 
-<node pkg="sorter_control" exec="tracker" output="screen">
+<node pkg="sorter_control" exec="tracker" output="screen" unless="$(var stop_go)">
+    <param from="$(var cell)"/>
+</node>
+<node pkg="sorter_control" exec="stopgo_tracker" output="screen" if="$(var stop_go)">
     <param from="$(var cell)"/>
 </node>
 
 <!--Started later: the spawner must have written its list of objects first.
 When pick_place ends, the whole run shuts down.-->
 <timer period="5.0">
-    <node pkg="sorter_control" exec="pick_place" output="screen" on_exit="shutdown">
+    <node pkg="sorter_control" exec="pick_place" output="screen" on_exit="shutdown"
+          unless="$(var stop_go)">
+        <param from="$(var cell)"/>
+        <param name="belt_speed" value="$(var belt_speed)"/>
+        <param name="run" value="$(var run)"/>
+        <param name="results" value="$(var results)"/>
+        <param name="kp" value="$(var kp)"/>
+    </node>
+    <node pkg="sorter_control" exec="stopgo_pick" output="screen" on_exit="shutdown"
+          if="$(var stop_go)">
         <param from="$(var cell)"/>
         <param name="belt_speed" value="$(var belt_speed)"/>
         <param name="run" value="$(var run)"/>

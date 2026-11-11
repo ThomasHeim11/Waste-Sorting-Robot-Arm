@@ -31,6 +31,8 @@ OBJECTS=${OBJECTS:-10}              # objects per run
 CAMERA_CHECK=${CAMERA_CHECK:-0}     # 1: also log the camera's position error and lag
 REMOVE_AFTER=${REMOVE_AFTER:-0}     # remove each object this long after spawning (s); 0: never
 RUN_TIMEOUT=${RUN_TIMEOUT:-600}     # stop a run that hangs (wall time, s)
+STOP_GO=${STOP_GO:-0}               # 1: stop-and-go belt, objects STOP_GO_GAP apart
+STOP_GO_GAP=0.18                    # objects apart on a stop-and-go belt (m): 5 fit the pick zone
 
 # pick_place needs the sim's Kp for the metric's grip lag.
 KP_ARG=""
@@ -165,6 +167,8 @@ total=$(( $(wc -w <<< "$SPEEDS") * $(wc -w <<< "$SEEDS") ))
 n=0
 for speed in $SPEEDS; do
     gap=$(python3 -c "print(round($speed * $SECONDS_APART, 3))")
+    # Stop-and-go: a fixed distance apart, so a batch fills the pick zone at every speed.
+    [ "$STOP_GO" = 1 ] && gap=$STOP_GO_GAP
     for seed in $SEEDS; do
         n=$((n + 1))
         run="${SETTING}_${speed}_s${seed}"
@@ -190,6 +194,7 @@ for speed in $SPEEDS; do
         RUN_PID=$(start "$LOGS/$run.log" timeout -s INT "$RUN_TIMEOUT" \
             ros2 launch sorter_bringup run.launch.xml belt_speed:="$speed" gap:="$gap" \
             seed:="$seed" count:="$OBJECTS" remove_after:="$REMOVE_AFTER" run:="$run" \
+            stop_go:="$([ "$STOP_GO" = 1 ] && echo true || echo false)" \
             results:="$partial" $KP_ARG)
         # Poll, not wait: Ctrl+C then stops the script at once.
         while kill -0 "$RUN_PID" 2> /dev/null; do
