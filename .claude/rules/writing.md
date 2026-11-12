@@ -26,3 +26,4 @@ Use the STE principles as measurable checks. Do **not** apply the STE approved-w
 - **No noun clusters of more than three nouns.** Write "the error of the gripper at the grip", not "the gripper grip position error".
 - **Simple tenses.** Present for what the system does and what the results show, simple past for what we did.
 - **Use articles** ("the", "a") instead of dropping them for brevity.
+- **No colons (":") in the report's sentences.** Split into two sentences, or use "such as", "which" or "so" instead. Before an equation, end the sentence with a full stop or a comma. Section titles, table headers and the title are exempt.

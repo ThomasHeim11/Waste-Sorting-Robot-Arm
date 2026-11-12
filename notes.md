@@ -1,73 +1,99 @@
 # Notes
 
 ## System
-- Moving belt → one fixed camera upstream (camera zone) → tracker (memory) → UR5e with own gripper picks in the pick zone → four bins.
+- Belt → one fixed camera upstream (camera zone, sees y 0.48–1.52) → tracker (memory) → UR5e with own gripper picks in the pick zone (y −0.30 to −1.15) → four bins.
 - Classes by colour and size: plastic (blue), cardboard (brown), metal (grey), glass (green).
-- Fixed: arm speed 1.0 (MoveIt scaling), in-position check on.
+- Fixed: arm speed 1.0 (MoveIt scaling), in-position check on, Pilz LIN acceleration 95 %.
+- Two ways to run the belt:
+  - **Moving belt:** constant speed, objects one by one. The arm catches the object furthest downstream at a planned time and place. Timing: MoveIt's planned move times + settling 3τ (τ = 1/(Kp × 100)) + `REPORT_DELAY` 0.07 s (measured) + the catch overhead (measured at startup by a practice catch, 0.27–0.47 s).
+  - **Stop-and-go:** the belt moves a planned distance until a batch of 5 stands in the pick zone (2 m/s² ramps), stops, the arm sorts the batch nearest-first with no deadline, then the belt moves again. Objects 0.18 m apart (5 fit in the zone).
+- Bins are emptied like on a real line: each object is removed `REMOVE_AFTER` s after it lands in a bin or on the floor.
 
-## Experiment 1 plan (teacher, 9 Nov: tuning first, then the main experiment)
+## Experiment plan (11 Nov)
 
-| Step | What changes | Fixed | Speeds (m/s) | Metrics | Runs | Time |
+**Idea:** the tuning chooses the settings (Method); one 30-min run per belt with the best values from the tuning gives the results (Results). Speed is tuned (steps 4–5), not a separate variable in the main experiment.
+
+**Every tuning run:** 40 objects, seed 1, `REMOVE_AFTER=20`, `CAMERA_CHECK=1`, headless. Each step uses the best values from the steps before.
+**Rule for steps 1–3 (at the edge):** highest sort success → highest sorted/min → better grip accuracy → shorter time per pick. No 95 % limit: at the edge every setting may miss more than 5 %.
+**Rule for steps 4–5 (the operating point; set beforehand, teacher's suggestion):** highest sorted/min with **sort success ≥ 95 %** (at most 2 of 40 missed); if tied, better grip accuracy.
+
+| Step | What is tuned | Belt | Values | Speed | Spacing | New runs |
 |---|---|---|---|---|---|---|
-| 1. Kp tuning | Kp 0.1 / 0.3 / 0.5 / 0.7 / 1.0 | 10 Hz, 640×480 | 0.1, 0.3, 0.5 | sorted/min, grip accuracy, time per pick (+ position error, lag) | 15 | ~40 min |
-| → choose best Kp | | | | | | |
-| 2. Frame rate tuning | 2 / 5 / 15 / 30 Hz (10 Hz from step 1) | best Kp, 640×480 | 0.1, 0.3, 0.5 | position error, lag, sorted/min, grip accuracy, time per pick | 12 | ~30 min |
-| → choose best frame rate | | | | | | |
-| 3. Image size tuning | 160×120 / 320×240 / 960×720 / 1280×960 | best Kp, best frame rate | 0.1, 0.3, 0.5 | position error, lag, sorted/min, grip accuracy, time per pick | 12 (+3 if best ≠ 10 Hz) | ~30 min |
-| → choose best image size | | | | | | |
-| 4. Main experiment | belt speed | the tuned values | 0.1, 0.3, 0.5 | sorted/min, grip accuracy, time per pick | 3 × 30 min | ~2 h |
-| **Total** | | | | | **42** | **~3¾ h** |
+| 1 | Kp | moving | 0.6 / 0.8 / 1.0 | 0.6 m/s | 4 s | 3 |
+| 2 | Frame rate | moving | 5 / 10 / 15 / 30 Hz | 0.6 m/s | 4 s | 3 (10 Hz from step 1) |
+| 3 | Image size | moving | 320×240 / 640×480 / 960×720 / 1280×960 | 0.6 m/s | 4 s | 3 (640×480 from step 1) |
+| 4 | Stop-and-go belt speed | stop-and-go | 1.0 / 1.3 / 1.6 m/s (0.4 known: `sg_cmp2`) | tuned | 0.18 m (fixed) | 3 |
+| 5 | Moving belt speed × spacing | moving | 0.2 / 0.4 / 0.6 m/s × 5 / 4.5 / 4 / 3.5 s | tuned | tuned | 12 (0.6 m/s, 4 s from steps 1–3) |
+| **Total** | | | | | | **24 runs, ~1.5–2 h** |
 
-**Every run:** objects arrive every **5 s** at every speed (`SECONDS_APART=5`, gap = speed × 5 s); seed 1 (same objects, same order; teacher: one run per setting is enough); 20 objects per tuning run, ~360 in the 30-min runs; headless; logger on.
+- Steps 1–3 run at the edge of the system (moving belt, 0.6 m/s, 4 s apart): a worse setting loses more objects there, and what works at 0.6 m/s works at the slower speeds. Their values are used for stop-and-go too, so both belts are comparable.
+- Kp stops at 1.0: Gazebo moves a joint Kp × the remaining error each step; above 1.0 it overshoots.
+- Stop-and-go: with a 0.9 m move and 2 m/s² ramps, the belt cannot go faster than √(a·d) ≈ 1.34 m/s, so 1.6 m/s gives the same moves as ~1.34: it shows that a higher setting brings no gain.
+- 30-min tuning runs would take ~15–16 h instead of ~2 h; not needed to choose a setting. If two settings are within ~0.2/min, rerun only those two with 120 objects.
 
-**Command (example, step 1):**
-`SECONDS_APART=5 OBJECTS=20 SEEDS=1 SPEEDS="0.1 0.3 0.5" scripts/run_series.sh tune_kp0.7 kp:=0.7`
+**Main experiment:**
 
-**Before step 1 (code, shown in chat first):**
-1. Camera logger in the repo, read-only belt; `CAMERA_CHECK=1` option in `run_series.sh`.
-2. Short test in Gazebo with everything on.
+| Run | Belt | Setting | Objects | Seed | About |
+|---|---|---|---|---|---|
+| A | Moving belt | best speed and spacing (step 5) | 420 | 2 | 28–30 min |
+| B | Stop-and-go | best speed (step 4) | 420 | 2 | 30 min |
 
-**Before step 4:** spawner removes each object ~60 s after spawning (bins hold ~50, would get ~90 each); run timeout as a setting (now 10 min).
+Both with the settings from steps 1–3, `REMOVE_AFTER=20`, `RUN_TIMEOUT=3600`. Same objects for both (same seed and count), a seed the tuning did not use.
+
+**Report:**
+
+| Section | Contents |
+|---|---|
+| Method: setup | cell, robot, gripper, camera, perception; both belts and how each works (tracker, pick order, timing, distance-planned stops, emptying the bins) |
+| Method: metrics | definitions of the metrics below |
+| Method: experiment design | Kp and camera tuned at the edge (0.6 m/s, 4 s apart); operating point chosen with the 95 % threshold set beforehand; tuning order and rules; 40 objects per tuning run; main runs' protocol |
+| Method: tuning | five tables (Kp, frame rate, image size, stop-and-go speed, moving belt speed × spacing), chosen value marked; camera error and lag in the frame rate and image size tables |
+| Results | the two 30-min runs: one table with both belts + missed per hour; sorted/min per 5-min window |
+| Discussion | level throughput but different reliability; misses mean manual work and lost material; why (timing vs waiting); industry practice; limitations |
 
 ## Metrics
+
+**Main runs:**
+
 | Metric | What it measures |
 |---|---|
-| Sorted per minute | objects in own bin × 60 / run time: how much the system gets done |
-| Grip accuracy (mm, lower is better) | gripper vs object centre when the fingers touch (teacher's main metric) |
-| Time per pick (s) | first move to object in bin: how long the arm needs per object ("arm speed") |
-| Position error (mm) | perception's position vs Gazebo's true position at the image time: camera precision |
-| Lag (ms) | image taken → detection ready: how old the camera's information is |
-| Why the rest failed | **dropped** (gripped, then lost: precision) / **too late** (left the pick zone before it was gripped: speed). Explanation only. Written by `metrics.py` as the CSV column `reason`; the exact step stays in `failure` |
+| Sorted per minute | objects in own bin × 60 / run time: throughput (main metric) |
+| Sort success (%) | objects in own bin / all objects: reliability. Report together with sorted/min: missed objects fall on the floor and need manual pick-up |
+| Missed per hour | objects not sorted per hour of running ≈ manual pick-ups (from sorted/min and sort success) |
+| Grip accuracy (mm, median) | gripper vs object centre when the fingers touch. Split in the analysis: **across the belt** (\|actual_x − start_x\|, pure positioning, same meaning on both belts) and **along the belt** (positioning + timing: catch timing on the moving belt, stop timing on stop-and-go) |
+| Time per pick (s) | first move to object in bin: how long the arm needs per object |
+| Why the rest were not sorted | **dropped** (gripped, then not in its bin) / **too late** (never gripped). CSV column `reason`; the exact step is in `failure` |
 
-Sorted per minute and time per pick are printed after each run (`run_series.sh`).
+**Tuning only:** camera position error (mm, perception vs Gazebo at the image time) and lag (ms, image taken → detection ready), from `scripts/camera_check.py`.
 
-## Earlier results (8–9 Nov, old setup: 10 objects, 7 s apart)
+Not used in the comparison: `tracking_error_mm` (arm vs commanded point), `release_error_mm` (same on both belts), `belt_speed` (stop-and-go writes 0.0; take the speed from the run name).
+
+## Results so far (11 Nov, Kp 1.0, 10 Hz, 640×480)
+
+| Run | Belt, setting | Objects | In its bin | Sorted/min | Grip (mm) | Time per pick |
+|---|---|---|---|---|---|---|
+| `mb_cmp2` | moving, 0.4 m/s, 4 s apart | 40 | 38/40 (95 %) | 14.0 | mean 4.7 | 3.9 s |
+| `sg_cmp2` | stop-and-go, 0.4 m/s | 40 | 40/40 | 13.7 | mean 3.2 | 3.7 s |
+| `mb_max35` | moving, 0.4 m/s, 3.5 s apart | 40 | 33/40 (82.5 %) | 13.7 | median 5.2 | 4.0 s |
+| `mb_cal4s` | moving, 0.4 m/s, 4 s apart | 20 | 20/20 | 14.6 | median 4.2 | 3.9 s |
+| `mb_v07` | moving, 0.7 m/s, 5 s apart | 20 | 19/20 | 11.5 (12 fed) | median 9.2 | 4.1 s |
+| `sg_b` | stop-and-go, 1.3 m/s | 20 | 20/20 | 14.2 | median 8.6 | 3.6 s |
+
+- Both belts are limited by the arm (3.6–4.0 s per pick): about 14–14.6 sorted/min. The moving belt needs ≥ 4 s between objects at 0.4 m/s; at 3.5 s it falls behind and skips objects.
+- Grip accuracy across the belt is the same on both (0.8–0.9 mm); almost all the error is along the belt.
+- A faster moving belt does not sort more (the time between objects sets the feed); it costs grip accuracy and room to recover.
+
+## Earlier results (8–10 Nov, old setup and timing; replaced)
 - Kp: grip error at 0.4–0.5 m/s ~41 mm (Kp 0.1) → 5–7 mm (Kp 0.7–1.0); in bin 64 → 141 of 150.
 - Camera at Kp 0.7: grip barely changes; only 160×120 and 2 Hz worse. Camera test (10 Hz, 640×480, 0.5 m/s): position error 1.1 mm, lag 17 ms.
-- Spacing tests at 0.1 / 0.3 / 0.5 m/s, Kp 0.7, 20 objects: 4 s → 11.9 / 12.2 / 10.1 sorted/min (objects lost, planner stuck at 0.5); **5 s → 11.2 / 12.0 / 10.6 (20/20, 20/20, 17/20)**; 6 s → 9.5 / 8.6 / 8.6. The arm's limit is ~12/min. 5 s chosen.
-
-## Experiment 2: scenario comparison (teacher, 9 Nov: a good idea, do it)
-**The scenario:** a recycling plant has one robot arm on a conveyor belt and must choose how to run the belt. Which option sorts more objects per minute, and what does it cost in grip accuracy?
-
-Compare two ways to run the belt, with the same tuned system (Kp 0.9 + chosen camera):
-
-| Scenario | How objects reach the arm | Main metric |
-|---|---|---|
-| A. Moving belt | One by one, 5 s apart, the belt never stops (as in Experiment 1) | sorted per minute |
-| B. Stop-and-go | The belt brings 5 objects to the pick zone, stops, the arm sorts all 5, the belt starts again | sorted per minute |
-
-- Also measured: grip accuracy, time per pick, why the rest failed.
-- **How to compare: best against best.** Run each option at 0.1, 0.3 and 0.5 m/s, find each option's best belt speed (most sorted per minute), then compare best A against best B. Report the per-speed table too.
-- **Decision rule (proposed; confirm before the runs):** 1) more sorted per minute wins; 2) if within ~0.5 per minute, better grip accuracy wins. The answer may depend on the belt speed.
-- So far (Kp 0.9): A = 11.2 / **12.0** / 10.3 sorted/min at 0.1 / 0.3 / 0.5 m/s (best 12.0 at 0.3 m/s); B = 10.7 at 0.3 m/s, 0.1 and 0.5 not run yet (expect its best at 0.5 m/s: batches arrive sooner, objects still stand still when gripped).
-- Same objects (seed 1, 20 per run), same belt speeds (0.1 / 0.3 / 0.5 m/s), one run per scenario and speed.
-- Stop-and-go puts objects 0.18 m apart, so 5 fit in the 0.85 m pick zone. This is part of its design and one of its advantages: a moving belt cannot handle objects that close (the arm falls behind, and neighbours block catches). Each scenario runs the way it works best; say so in Methods.
-- First test (Kp 0.9, 0.3 m/s): stop-and-go 20/20, **10.7 sorted/min**, grip 1.5 mm; moving belt 20/20, **12.0/min**, grip 3.9 mm. Stopping grips more precisely; moving sorts more per minute (the arm waits while the belt brings a batch).
-- The stop-and-go tracker adds up the belt's real travel, with a 27 ms delay before each speed change (measured; without it the objects stopped 8 mm further than assumed).
+- Spacing tests at 0.1 / 0.3 / 0.5 m/s, Kp 0.7, 20 objects: 4 s → 11.9 / 12.2 / 10.1 sorted/min; 5 s → 11.2 / 12.0 / 10.6; 6 s → 9.5 / 8.6 / 8.6. 5 s chosen then (old timing: `down_time` 1.0 s and `settle_margin` 0.6 s were guesses from Kp 0.1, so each pick waited ~1 s).
 
 ## Limitations (for the report)
-- Runs are not fully identical: OMPL plans at random and sim timing varies, so one run per setting can swing.
-- Planner can get stuck after a failed pick (OMPL self-collision paths); not seen at 5 s spacing, but possible in long runs. A 3-try retry loop gave no clear gain.
-- Touch time in the metric comes from the finger lag model, not a measurement.
-- New objects slip briefly after spawning (~19 mm at 0.5 m/s).
-- Simulation only: exact camera model, no real motors.
+- One main run per belt: no repeats. The 5-min windows show the spread within a run; a second seed would make the comparison stronger.
+- Runs are not fully identical: OMPL plans at random and sim timing varies with the VM's load.
+- The catch overhead (planning, collision check, Gazebo read: 0.27–0.47 s) varies with the number of tracked objects and the load; it is measured once per run at startup. Industrial systems avoid this with conveyor tracking (belt encoder, the robot moves with the object).
+- Stop-and-go: objects stop v × ~8 ms further than the tracker assumes (a delay between the speed command and Gazebo applying it; cause not found). ~3 mm at 0.4 m/s, ~10 mm at 1.3 m/s. Not corrected; a real belt would use an encoder.
+- Flat parallel fingers: cylinders (metal, glass) gripped ≥ 10 mm off centre slip out. V-shaped fingertips would centre them.
+- The touch time in the grip metric comes from the finger lag model, not a measurement.
+- Sim time vs real time: the VM runs the sim at ~30–80 % of real time; all times are sim time.
+- Simulation only: exact camera model, no real motors, no belt encoder.
