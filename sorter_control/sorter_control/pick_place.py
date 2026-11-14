@@ -360,6 +360,8 @@ class PickPlace(Node):
             self.passing = [t for t in self.passing
                             if self.planner.predict(t, now)[1] > self.belt_end_y]
 
+            # Clear the boxes from the last catch, which can stand where this object is now.
+            self.scene.set_obstacles([])
             # Too late to reach anywhere in the pick zone: it rides past.
             # An earlier check found a neighbour in the way: too close. Otherwise: missed.
             # No plan found now: leave it out of this round, and try again in the next.

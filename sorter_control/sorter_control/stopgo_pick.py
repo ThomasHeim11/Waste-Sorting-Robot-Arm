@@ -9,16 +9,20 @@ Subscribes:
     /tracks (vision_msgs/Detection3DArray): the tracked objects.
 Publishes:
     /model/conveyor/link/base_link/track_cmd_vel (std_msgs/Float64): the belt's speed.
+    /belt/velocity_stamped (geometry_msgs/TwistStamped): the belt's speed and when it was sent.
     /tracks/done (std_msgs/String): the id of an object caught or missed.
 """
 
 import math
 import time
 
+from geometry_msgs.msg import TwistStamped
 import rclpy
 from rclpy.executors import ExternalShutdownException
+from sorter_control.helpers.catch_planner import BELT_DIR
 from sorter_control.helpers.gripper import MAX_WIDTH
 from sorter_control.pick_place import EARLY_STEPS, PickPlace
+from sorter_control.stopgo_tracker import BELT_STAMPED
 
 # 5 items per batch: five fit in the pick zone (0.85 m) at 0.18 m apart.
 BATCH = 5
@@ -33,10 +37,30 @@ IDLE_LIMIT = 120.0
 BELT_ACCEL = 2.0
 # One step of the ramp (sim s): the belt gets a new speed command this often.
 RAMP_STEP = 0.05
+# A move is at most this long (m): the camera zone along the belt (y 1.52 to 0.57). So every
+# object stops at least once in view, where an image of the still belt gives its exact position.
+MAX_MOVE = 0.95
+# Wait this long after the belt stops (sim s), so the camera takes two images of the still belt.
+STILL_WAIT = 0.2
 
 
 class StopGoPickPlace(PickPlace):
     """Sort the belt in batches: belt on, belt off, sort the batch, repeat."""
+
+    def __init__(self):
+        """Set up pick_place, and a stamped copy of each belt speed for the tracker."""
+        super().__init__()
+        self.belt_stamped = self.create_publisher(TwistStamped, BELT_STAMPED, 10)
+
+    def set_belt(self, speed):
+        """Run the belt at speed (m/s), and tell the tracker when, in sim time."""
+        # The time first: the clock read waits for Gazebo's next clock message, and the belt
+        # must not change speed before the time it is stamped with.
+        msg = TwistStamped()
+        msg.header.stamp = self.sim_clock.now().to_msg()
+        msg.twist.linear.y = BELT_DIR * speed
+        super().set_belt(speed)
+        self.belt_stamped.publish(msg)
 
     def move_belt(self, distance, top_speed):
         """
@@ -144,8 +168,12 @@ class StopGoPickPlace(PickPlace):
                 self.get_logger().warning('No batch arrived.')
                 return
             wanted = min(BATCH, total - len(self.done))
-            self.move_belt(self.index_distance(now, wanted), run_speed)
+            self.move_belt(min(self.index_distance(now, wanted), MAX_MOVE), run_speed)
+            stopped = self.sim_clock.seconds()
             self.sort_batch()
+            # At the start the pick zone is empty and sort_batch returns at once: wait for the
+            # images of the still belt. After a batch, this time has long passed.
+            self.sim_clock.wait_until(stopped + STILL_WAIT)
 
 
 def main():

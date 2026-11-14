@@ -10,9 +10,10 @@ the objects from the last run.
 
 The belt is too short for the whole row, so the spawner keeps running:
 the objects that fit are spawned at once, the rest at the belt's upstream
-end, each when the belt has made room for it. It stops when the last one
-is spawned. For long runs, it removes each object some time after it lands in a bin
-or on the floor, as a real line empties its bins, so the bins do not overflow.
+end, each when the belt has made room for it. For long runs, it removes each object
+some time after it lands in a bin or on the floor, as a real line empties its bins, so
+the bins do not overflow. It then stops when the last object is spawned, or with removal
+on, when the run ends.
 
 The belt is stopped first, in case the last run was stopped while it ran.
 
@@ -35,6 +36,7 @@ import random
 import time
 
 import rclpy
+from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.parameter import Parameter
 from ros_gz_interfaces.msg import Entity
@@ -61,6 +63,10 @@ AREA_X = (0.33, 0.47)
 # object lagged 2-3 cm behind the tracker's prediction at 0.6 m/s.
 START_Y = 1.65
 SPAWN_Y = 1.65
+
+# An object that waited for a slow belt (land_speed) lands no further down than this (m),
+# so the camera sees it whole: its view ends at y = 0.57. The rest of the row moves back.
+LAND_MIN_Y = 0.8
 
 # Default gap along the belt (m): at the baseline 0.1 m/s, an object every 7 s.
 # One pick takes 6.0-6.8 s, so the arm keeps up. Other speeds: speed x 7 s.
@@ -112,6 +118,10 @@ class Spawner(Node):
         # them all. This empties the bins, as a real line does: about 7 tall glasses fill the
         # glass bin. The metric measures where an object ended within one pick, long before.
         self.remove_after = self.declare_parameter('remove_after', 0).value
+        # Drop objects only while the belt runs this fast or slower (m/s); 0 drops them at any
+        # speed. An object lands at rest, and friction pulls it up to belt speed, which can tip
+        # a tall one on a fast belt. A stop-and-go belt is loaded while it is slow or stopped.
+        self.land_speed = self.declare_parameter('land_speed', 0.0).value
 
         self.spawn_client = self.create_client(
             SpawnEntity, '/world/sorting/create')
@@ -160,20 +170,32 @@ class Spawner(Node):
         Adds up how far the belt has moved (sim time × its speed). An
         object is spawned once its place in the row has moved onto the
         belt, so the gaps stay the same whatever the speed.
+        Returns the landed objects, for empty_bins().
         """
         travelled, last = 0.0, self.get_clock().now()
         landed = {}  # name -> sim time first seen in a bin or on the floor, for empty_bins()
         for name, (cls, x, y, yaw) in zip(names, objects):
             # The objects move towards -y, so its place is now y - travelled.
-            while y - travelled > SPAWN_Y:
+            # Wait until that place is on the belt, and the belt is slow enough to land on.
+            # A late object lands further down, at its place in the row, so the gaps stay.
+            while y - travelled > SPAWN_Y or self.too_fast():
                 rclpy.spin_once(self, timeout_sec=0.05)
                 now = self.get_clock().now()
                 travelled += self.belt_speed * (now - last).nanoseconds / 1e9
                 last = now
+            # After a long move its place may be past the camera's view: land it at the end
+            # of the view instead. Lowering travelled moves the rest of the row back too.
+            travelled = min(travelled, y - LAND_MIN_Y)
             if not self.spawn(name, cls, x, y - travelled, yaw):
                 self.get_logger().error(f'Could not spawn {name} ({cls}).')
             # Each new object: empty what has lain in the bins long enough.
             self.empty_bins(landed)
+        return landed
+
+    def too_fast(self):
+        """Return True if the belt runs too fast to drop an object on it (land_speed)."""
+        # The small margin lets a belt set to exactly land_speed count as slow enough.
+        return self.land_speed > 0 and self.belt_speed > self.land_speed + 1e-6
 
     def stop_belt(self):
         """Stop the belt, so the new objects lie still until a run starts it."""
@@ -267,15 +289,24 @@ class Spawner(Node):
             f'stream: {len(objects)} objects, written to {record}')
         for obj in last:
             self.remove(obj['name'])
-        self.stream(names, objects)
+        landed = self.stream(names, objects)
         self.get_logger().info('stream: all objects spawned')
+        # Keep emptying the bins until the run ends: the last objects are sorted long after
+        # the last spawn, and a full bin lets new objects pile above its rim.
+        while rclpy.ok() and self.remove_after > 0:
+            rclpy.spin_once(self, timeout_sec=1.0)
+            self.empty_bins(landed)
 
 
 def main():
-    """Spawn one stream and stop."""
+    """Spawn one stream, empty the bins until the run ends, then stop."""
     rclpy.init()
     node = Spawner()
-    node.run()
+    try:
+        node.run()
+    # The launch stops the spawner with Ctrl+C when pick_place ends.
+    except (KeyboardInterrupt, ExternalShutdownException):
+        pass
     node.destroy_node()
     rclpy.try_shutdown()
 

@@ -67,11 +67,15 @@ class Tracker(Node):
 
         # The belt's speed, as pick_place sets it (through ros_gz_bridge).
         belt_topic = self.declare_parameter('belt_topic', Parameter.Type.STRING).value
-        self.create_subscription(Float64, belt_topic, self.on_belt, 10)
+        self.subscribe_belt(belt_topic)
         self.create_subscription(
             Detection3DArray, '/perception/detections', self.on_detections, 10)
         self.create_subscription(String, '/tracks/done', self.on_done, 10)
         self.publisher = self.create_publisher(Detection3DArray, '/tracks', 10)
+
+    def subscribe_belt(self, topic):
+        """Listen to the belt's speed (m/s), as pick_place sets it."""
+        self.create_subscription(Float64, topic, self.on_belt, 10)
 
     def on_belt(self, msg):
         """Remember the belt's velocity along y (m/s)."""
@@ -130,6 +134,10 @@ class Tracker(Node):
         self.next_id += 1
         return self.next_id - 1
 
+    def update(self, track_id, det):
+        """Store a detection as the track's newest position."""
+        self.tracks[track_id] = det
+
     def on_detections(self, msg):
         """Update the memory with one image's detections, then publish it."""
         for det in msg.detections:
@@ -138,7 +146,7 @@ class Tracker(Node):
                 continue
             track_id = self.match(det)
             det.id = str(track_id)
-            self.tracks[track_id] = det
+            self.update(track_id, det)
 
         # Forget objects that have left the belt, or are gone from the view.
         now = seconds(msg.header.stamp)

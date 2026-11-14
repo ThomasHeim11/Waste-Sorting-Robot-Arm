@@ -2,7 +2,7 @@
 
 ## Clarity Rules (Orwell, supplemented by ASD-STE100)
 
-These rules decide how each sentence in the report (`main.tex`) and its drafts is written.
+These rules decide how each sentence in the report (`report/main.tex`) and its drafts is written.
 
 ### Main rules: George Orwell's six rules ("Politics and the English Language", 1946)
 
