@@ -122,6 +122,9 @@ class Spawner(Node):
         # speed. An object lands at rest, and friction pulls it up to belt speed, which can tip
         # a tall one on a fast belt. A stop-and-go belt is loaded while it is slow or stopped.
         self.land_speed = self.declare_parameter('land_speed', 0.0).value
+        # Objects on the belt, at the normal gap, before it first moves. A stop-and-go belt
+        # needs a full first batch: dropped later, on the fast belt, the row would get a gap.
+        self.first_batch = self.declare_parameter('first_batch', 1).value
 
         self.spawn_client = self.create_client(
             SpawnEntity, '/world/sorting/create')
@@ -163,22 +166,23 @@ class Spawner(Node):
                             ALONG_BELT_YAW.get(cls, 0.0)))
         return objects
 
-    def stream(self, names, objects):
+    def stream(self, names, objects, preload=0.0):
         """
         Spawn each object of the row when the belt has room for it.
 
-        Adds up how far the belt has moved (sim time × its speed). An
-        object is spawned once its place in the row has moved onto the
-        belt, so the gaps stay the same whatever the speed.
+        Adds up how far the belt has moved (sim time × its speed), starting at preload (m):
+        that much of the row is on the belt at the start. An object is spawned once its
+        place in the row has moved onto the belt, so the gaps stay the same whatever the speed.
         Returns the landed objects, for empty_bins().
         """
-        travelled, last = 0.0, self.get_clock().now()
+        travelled, last = preload, self.get_clock().now()
         landed = {}  # name -> sim time first seen in a bin or on the floor, for empty_bins()
         for name, (cls, x, y, yaw) in zip(names, objects):
             # The objects move towards -y, so its place is now y - travelled.
             # Wait until that place is on the belt, and the belt is slow enough to land on.
             # A late object lands further down, at its place in the row, so the gaps stay.
-            while y - travelled > SPAWN_Y or self.too_fast():
+            # The 1e-9 m: a place exactly at SPAWN_Y counts as on the belt despite rounding.
+            while y - travelled > SPAWN_Y + 1e-9 or self.too_fast():
                 rclpy.spin_once(self, timeout_sec=0.05)
                 now = self.get_clock().now()
                 travelled += self.belt_speed * (now - last).nanoseconds / 1e9
@@ -265,9 +269,11 @@ class Spawner(Node):
         """Replace the last stream: record the new one, remove the old one, then spawn."""
         self.stop_belt()
         record = self.get_parameter('record').value
+        gap = self.get_parameter('gap').value
         objects = self.plan_row(self.get_parameter('seed').value,
-                                self.get_parameter('count').value,
-                                self.get_parameter('gap').value)
+                                self.get_parameter('count').value, gap)
+        # The first first_batch objects start on the belt: the row is moved on this far (m).
+        preload = (self.first_batch - 1) * gap
 
         # The last stream's objects, read before the record is overwritten.
         # New names after theirs: Gazebo removes the old objects a moment later,
@@ -282,14 +288,14 @@ class Spawner(Node):
         os.makedirs(os.path.dirname(record), exist_ok=True)
         with open(record, 'w') as f:
             json.dump([{'name': name, 'class': cls, 'x': x,
-                        'y': min(y, SPAWN_Y), 'yaw': yaw}
+                        'y': min(y - preload, SPAWN_Y), 'yaw': yaw}
                        for name, (cls, x, y, yaw) in zip(names, objects)],
                       f, indent=2)
         self.get_logger().info(
             f'stream: {len(objects)} objects, written to {record}')
         for obj in last:
             self.remove(obj['name'])
-        landed = self.stream(names, objects)
+        landed = self.stream(names, objects, preload)
         self.get_logger().info('stream: all objects spawned')
         # Keep emptying the bins until the run ends: the last objects are sorted long after
         # the last spawn, and a full bin lets new objects pile above its rim.

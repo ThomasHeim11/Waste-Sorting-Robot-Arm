@@ -27,3 +27,4 @@ Use the STE principles as measurable checks. Do **not** apply the STE approved-w
 - **Simple tenses.** Present for what the system does and what the results show, simple past for what we did.
 - **Use articles** ("the", "a") instead of dropping them for brevity.
 - **No colons (":") in the report's sentences.** Split into two sentences, or use "such as", "which" or "so" instead. Before an equation, end the sentence with a full stop or a comma. Section titles, table headers and the title are exempt.
+- **No references to sections in the text.** Never write "(Section~\ref{...})" or "Section II-C explains ...": the reader cannot remember what a section number said. Name the thing instead, or say in a few words what the reader needs ("which the pick sequence checks", "the stop-and-go tracker"). References to tables, figures and equations are fine.

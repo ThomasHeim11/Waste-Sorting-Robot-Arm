@@ -24,6 +24,10 @@ Needs sim.launch.xml running. Ends when pick_place ends.-->
 speed: dropped on a faster belt, a tall object can tip over. 0.0: drop at any speed.-->
 <let name="land_speed" value="0.4" if="$(var stop_go)"/>
 <let name="land_speed" value="0.0" unless="$(var stop_go)"/>
+<!--Objects on the belt before it first moves: a full first batch (stopgo_pick BATCH) on the
+stop-and-go belt, one on the moving belt.-->
+<let name="first_batch" value="5" if="$(var stop_go)"/>
+<let name="first_batch" value="1" unless="$(var stop_go)"/>
 
 <node pkg="sorter_control" exec="spawner" output="screen">
     <param from="$(var cell)"/>
@@ -32,6 +36,7 @@ speed: dropped on a faster belt, a tall object can tip over. 0.0: drop at any sp
     <param name="count" value="$(var count)"/>
     <param name="remove_after" value="$(var remove_after)"/>
     <param name="land_speed" value="$(var land_speed)"/>
+    <param name="first_batch" value="$(var first_batch)"/>
 </node>
 
 <node pkg="sorter_control" exec="tracker" output="screen" unless="$(var stop_go)">

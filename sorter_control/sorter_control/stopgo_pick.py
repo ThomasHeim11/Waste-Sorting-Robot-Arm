@@ -157,22 +157,30 @@ class StopGoPickPlace(PickPlace):
         self.planner.belt_speed = 0.0
         self.metrics.belt_velocity = 0.0
         last_seen = self.sim_clock.seconds()
+        # True when the last stop was a full batch, which the arm then sorted.
+        sorted_last = True
         while rclpy.ok() and len(self.done) < total and self.read_tracks():
             now = self.sim_clock.seconds()
-            # Left in the pick zone, not grippable: the next move carries it off the belt.
-            for track in self.in_zone(now):
-                self.let_pass(track, now, 'missed')
+            # Left in the pick zone after a sort, not grippable: the next move carries it off.
+            if sorted_last:
+                for track in self.in_zone(now):
+                    self.let_pass(track, now, 'missed')
             if self.tracks:
                 last_seen = now
             elif now - last_seen > IDLE_LIMIT:
                 self.get_logger().warning('No batch arrived.')
                 return
             wanted = min(BATCH, total - len(self.done))
-            self.move_belt(min(self.index_distance(now, wanted), MAX_MOVE), run_speed)
+            distance = self.index_distance(now, wanted)
+            self.move_belt(min(distance, MAX_MOVE), run_speed)
             stopped = self.sim_clock.seconds()
-            self.sort_batch()
-            # At the start the pick zone is empty and sort_batch returns at once: wait for the
-            # images of the still belt. After a batch, this time has long passed.
+            # Cut short by MAX_MOVE: the batch is not all in the zone yet. Sort after the next
+            # move, so the first batch has BATCH objects too.
+            sorted_last = distance <= MAX_MOVE
+            if sorted_last:
+                self.sort_batch()
+            # With no sort, or an empty zone, wait for the images of the still belt.
+            # After a batch, this time has long passed.
             self.sim_clock.wait_until(stopped + STILL_WAIT)
 
 
