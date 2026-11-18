@@ -4,6 +4,19 @@ A UR5e arm in Gazebo sorts objects of four classes from a conveyor belt into fou
 The project compares a belt that never stops with a stop-and-go belt that stops while the
 arm sorts a batch of five objects. ACIT4820 course project, OsloMet.
 
+![The sorting cell in Gazebo](docs/gazebo_cell.png)
+
+## How it works
+
+The overhead camera finds each object by its color and size. The red outline is the object,
+and the green outline is the top that the arm grips.
+
+![Camera image with the found objects](docs/camera_image.png)
+
+MoveIt plans every move around the belt, the bins and the other objects, shown as boxes in RViz.
+
+![Gazebo and the MoveIt planning scene in RViz](docs/rviz_planning_scene.png)
+
 ## Requirements
 
 Ubuntu 24.04, ROS 2 Jazzy, Gazebo Sim 8 (Harmonic) and MoveIt 2.
