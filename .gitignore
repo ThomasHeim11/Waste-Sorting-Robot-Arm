@@ -4,6 +4,9 @@ __pycache__/
 
 # Editor / OS
 .vscode/
+
+# Claude Code: writing rules and local settings
+.claude/
 *.swp
 .DS_Store
 
