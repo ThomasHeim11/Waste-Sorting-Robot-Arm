@@ -4,7 +4,7 @@
   <name>sorter_control</name>
   <version>0.0.0</version>
   <description>TODO: Package description</description>
-  <maintainer email="wearedreamin@gmail.com">thomas</maintainer>
+  <maintainer email="thhei7342@oslomet.no">thomas</maintainer>
   <license>TODO: License declaration</license>
 
   <depend>rclpy</depend>

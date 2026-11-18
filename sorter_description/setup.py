@@ -19,7 +19,7 @@ setup(
     install_requires=['setuptools'],
     zip_safe=True,
     maintainer='thomas',
-    maintainer_email='wearedreamin@gmail.com',
+    maintainer_email='thhei7342@oslomet.no',
     description='TODO: Package description',
     license='TODO: License declaration',
     extras_require={
