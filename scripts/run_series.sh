@@ -40,8 +40,9 @@ for arg in "$@"; do
     [[ $arg == kp:=* ]] && KP_ARG=$arg
 done
 
-WS=~/Documents/ACIT4820/Assignments/ros2_ws
 SCRIPTS=$(cd "$(dirname "$0")" && pwd)
+# The workspace: this script is in <workspace>/src/<repository>/scripts.
+WS=$(cd "$SCRIPTS/../../.." && pwd)
 CELL=$WS/install/sorter_bringup/share/sorter_bringup/config/cell.yaml
 OUT=~/.ros/series
 LOGS=$OUT/logs
