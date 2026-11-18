@@ -12,7 +12,7 @@ Ubuntu 24.04, ROS 2 Jazzy, Gazebo Sim 8 (Harmonic) and MoveIt 2.
 
 ```bash
 mkdir -p ~/ros2_ws/src && cd ~/ros2_ws/src
-git clone https://github.com/ThomasHeim11/Robot-Arm-Garbage-Sorter.git garbage_sorter
+git clone https://github.com/ThomasHeim11/Waste-Sorting-Robot-Arm.git garbage_sorter
 cd ~/ros2_ws
 rosdep install --from-paths src --ignore-src -y
 colcon build --symlink-install
