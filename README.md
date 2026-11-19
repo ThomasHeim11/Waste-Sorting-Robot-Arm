@@ -57,6 +57,17 @@ for s in 2 3 4 5 6 7 8 9 10 11; do SEEDS=$s OBJECTS=50 CAMERA_CHECK=1 REMOVE_AFT
 for s in 2 3 4 5 6 7 8 9 10 11; do SEEDS=$s OBJECTS=50 CAMERA_CHECK=1 REMOVE_AFTER=20 RUN_TIMEOUT=900 SECONDS_APART=4 SPEEDS="0.4" scripts/run_series.sh main_mb kp:=1.0; done
 ```
 
+## Data and tables
+
+The result files behind the report are in `results/`: one row per object, and one row per camera
+detection in the `_camera` files. This prints every table in the report from them:
+
+```bash
+python3 scripts/summarize.py
+```
+
+The output is saved in `results/tables.txt`.
+
 ## If a run hangs at the start
 
 Stop all ROS processes and clear the Fast DDS shared memory, then start again:

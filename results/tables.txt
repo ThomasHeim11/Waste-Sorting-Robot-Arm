@@ -1,0 +1,37 @@
+
+Table III: Kp
+Setting      Success %  Per min  Grip mm  Pick s
+Kp 0.6            90.0    13.63     10.0    3.96
+Kp 0.8            92.5    13.79      7.2    3.91
+Kp 1.0            95.0    14.16      6.0    3.87
+
+Table IV: frame rate
+Setting      Success %  Per min  Grip mm  Pick s  Pos. mm  Lag ms
+5 Hz              95.0    14.16      6.7    3.89      1.4      29
+10 Hz             95.0    14.16      6.0    3.87      1.2      31
+15 Hz             90.0    13.42      6.6    3.90      1.1      32
+30 Hz             95.0    14.16      8.1    3.86      2.1      37
+
+Table V: image size
+Setting      Success %  Per min  Grip mm  Pick s  Pos. mm  Lag ms
+320x240          100.0    14.91      7.5    3.91      2.1      16
+640x480           95.0    14.16      6.0    3.87      1.2      31
+960x720           87.5    13.16      7.2    3.88      0.9      47
+1280x960          72.5    11.33      4.9    3.88      1.0      63
+
+Table VI: stop-and-go belt speed
+Setting      Success %  Per min  Grip mm  Pick s
+0.4 m/s          100.0    13.77      1.5    3.63
+1.0 m/s          100.0    14.53      2.0    3.64
+1.3 m/s          100.0    14.45      2.1    3.65
+1.6 m/s          100.0    14.55      2.2    3.63
+
+Table VII: moving belt speed and time between objects (success %, per min)
+Speed               5 s           4.5 s             4 s           3.5 s
+0.2       100.0   11.62   100.0   12.83    90.0   12.90    87.5   14.01
+0.4        95.0   11.31   100.0   13.18   100.0   14.75    82.5   13.76
+0.6        97.5   11.70    95.0   12.63    92.5   13.79    82.5   13.88
+
+Table VIII: main experiment (mean ± SD over ten runs; dropped / too late: totals)
+Moving      98.20 ± 2.20  14.54 ± 0.33  4.86 ± 0.45  3.95 ± 0.04  1 / 8   (success %, per min, grip mm, pick s, dropped / too late)
+Stop-and-go 100.00 ± 0.00  14.49 ± 0.17  2.23 ± 0.34  3.65 ± 0.04  0 / 0   (success %, per min, grip mm, pick s, dropped / too late)

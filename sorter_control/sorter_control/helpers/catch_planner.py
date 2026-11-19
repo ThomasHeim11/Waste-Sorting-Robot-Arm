@@ -96,9 +96,10 @@ class CatchPlanner:
         TOO_LATE if it will have left the pick zone. None if no plan was found: try again later.
         """
         # The catch point and the lead time depend on each other: a few rounds settle them.
+        # First guess: where the object is now, kept inside the pick zone.
         y = min(max(self.predict(track, now)[1], self.pick_end), self.pick_start)
         for _ in range(3):
-            # A longer way for the arm needs more time.
+            # The time the arm needs until its fingers close at y.
             lead = self.lead(track, y)
             if lead is None:
                 return None
