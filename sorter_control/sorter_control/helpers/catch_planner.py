@@ -24,7 +24,7 @@ class CatchPlanner:
     """Catch points, grip heights and the collision check with other objects."""
 
     def __init__(self, arm, scene, clock, *, belt_speed, belt_z, belt_clearance, grip_depth,
-                 catch_above, close_time, lift_time, settle_margin,
+                 catch_above, close_time, lift_time,
                  pick_start, pick_end, largest_half):
         """Remember the helpers and the values; pick_place.py declares and explains them."""
         self.arm = arm
@@ -40,7 +40,6 @@ class CatchPlanner:
         self.travel = 0.0
         self.down_time = 0.0
         self.lift_time = lift_time
-        self.settle_margin = settle_margin
         self.pick_start = pick_start
         self.pick_end = pick_end
         # An object is under the gripper this close to the catch point (across, along):
@@ -48,9 +47,11 @@ class CatchPlanner:
         self.under = (GRIPPER_HALF[0] + largest_half, GRIPPER_HALF[1] + largest_half)
         # The other objects during the current catch: obstacles for its moves.
         self.others = []
-        # Time a catch spends beyond its planned moves (s): planning, the collision check and
-        # the Gazebo read. Measured by pick_place's calibrate() before the run starts.
-        self.overhead = 0.0
+        # t_cal: what a catch takes beyond its planned moves, up to the closed fingers (s).
+        # pick_place measures it in a practice catch before the belt starts.
+        self.cal = 0.0
+        # t_move: the planned moves of the last lead() (s), to above the object, then down.
+        self.move = 0.0
 
     def predict(self, track, t):
         """Return where a tracked object is at sim time t (s): (x, y)."""
@@ -80,14 +81,16 @@ class CatchPlanner:
         """
         Return the time the arm needs to catch an object at y along the belt (s), or None.
 
-        MoveIt's planned times to above the object and down to it, then settling and closing.
+        MoveIt's planned times to above the object and down to it, plus t_cal.
         """
         z = track['top_z'] + self.catch_above
         times = self.arm.travel_time(track['x'], y, z, self.grasp_z(track), self.arm.grasp_yaw())
         if times is None:
             return None
         self.travel, self.down_time = times
-        return self.travel + self.overhead + self.down_time + self.settle_margin + self.close_time
+        self.move = self.travel + self.down_time
+        # t_lead = t_move + t_cal
+        return self.move + self.cal
 
     def catch_point(self, track, now):
         """
@@ -154,7 +157,7 @@ class CatchPlanner:
         # The others as boxes over the whole time near the belt.
         # The boxes stay in the scene, so the catch's moves avoid them too.
         self.avoid_tracks(
-            self.others, catch_t - self.close_time - self.down_time - self.settle_margin,
+            self.others, catch_t - self.close_time - self.down_time,
             catch_t + self.close_time + self.lift_time)
         # Ask MoveIt if the robot in that state would touch anything in the scene.
         with self.arm.moveit.get_planning_scene_monitor().read_only() as scene:

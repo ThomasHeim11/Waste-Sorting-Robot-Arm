@@ -93,11 +93,12 @@ class Arm:
             if arm and max(arm) < 0.01:
                 return
 
-    def execute(self, params, finish_at=None):
+    def execute(self, params, finish_at=None, wait=True):
         """
         Plan to the set goal and run it. Return True on success.
 
-        With finish_at (sim time, s), the move starts late enough to end then.
+        With finish_at (sim time, s), the move starts late enough to end then. With wait False,
+        it returns once the move has started; wait_move() then waits for it to end.
         """
         self.wait_until_still()
         plan = self.plan(params)
@@ -108,10 +109,30 @@ class Arm:
                 finish_at - plan.trajectory.duration):
             self.node.get_logger().error('Too late to meet the object.')
             return False
+        # When this move starts and how long its plan is (sim time, s).
+        self.last_start = self.clock.seconds()
+        self.last_duration = plan.trajectory.duration
+        if not wait:
+            # Start the move and return at once, so the fingers can close by the clock
+            # instead of waiting for MoveIt to report the move done.
+            manager = self.moveit.get_trajectory_execution_manager()
+            if not manager.push(plan.trajectory.get_robot_trajectory_msg()):
+                self.node.get_logger().error('MoveIt did not accept the move.')
+                return False
+            manager.execute(lambda status: None)
+            return True
         # Send the trajectory (the path with a time for each point) to the arm controller,
         # and wait until it is done.
         if not self.moveit.execute(plan.trajectory, controllers=[]):
             self.node.get_logger().error('The controller did not finish the move.')
+            return False
+        return True
+
+    def wait_move(self):
+        """Wait until a move started with wait False is done. Return True on success."""
+        status = self.moveit.get_trajectory_execution_manager().wait_for_execution()
+        if status.status != 'SUCCEEDED':
+            self.node.get_logger().error(f'The move ended with {status.status}.')
             return False
         return True
 
@@ -243,7 +264,7 @@ class Arm:
             return None
         return over.trajectory.duration, lower.trajectory.duration
 
-    def move_to(self, x, y, z, yaw, params, finish_at=None):
+    def move_to(self, x, y, z, yaw, params, finish_at=None, wait=True):
         """Move the grasp point to (x, y, z) pointing down; with finish_at, end then."""
         state = self.ik_state(x, y, z, yaw)
         if state is None:
@@ -254,7 +275,7 @@ class Arm:
         # Plan from where the arm is to those joint angles, then run it.
         self.group.set_start_state_to_current_state()
         self.group.set_goal_state(robot_state=state)
-        if not self.execute(params, finish_at):
+        if not self.execute(params, finish_at, wait):
             return False
         self.gripper_yaw = yaw
         self.gripper_xy = (x, y)

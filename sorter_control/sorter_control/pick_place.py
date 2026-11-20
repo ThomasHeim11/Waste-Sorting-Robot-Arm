@@ -32,11 +32,6 @@ from sorter_control.perception import SIZES
 from std_msgs.msg import Float64, String
 from vision_msgs.msg import Detection3DArray
 
-# How late MoveIt reports a move done, beyond the joints settling (s): it waits for the
-# controller's result. Measured at Kp 1.0 in run mb_measure: up to 0.091 s late, minus 3 tau
-# (0.03 s), rounded up.
-REPORT_DELAY = 0.07
-
 # Steps that fail before the object is held: there is nothing to let go.
 EARLY_STEPS = ('above the catch point', 'down on time', 'check the grip')
 
@@ -86,11 +81,6 @@ class PickPlace(Node):
         # Times (s). The gripper closes in close_time; the lift takes about lift_time.
         self.close_time = self.declare_parameter('close_time', 0.3).value
         lift_time = self.declare_parameter('lift_time', 2.0).value
-        # How late the arm can be at the grip (s): it follows its trajectory with the time
-        # constant tau = 1 / (Kp x update rate) (Gazebo moves a joint at Kp x error x update
-        # rate) and has settled after 3 tau; MoveIt then reports the move done REPORT_DELAY later.
-        tau = 1 / (kp * update_rate)
-        settle_margin = 3 * tau + REPORT_DELAY
         self.idle_timeout = self.declare_parameter('idle_timeout', 60.0).value
 
         # The helpers.
@@ -108,7 +98,7 @@ class PickPlace(Node):
             belt_speed=self.belt_speed, belt_z=self.belt_z,
             belt_clearance=self.belt_clearance, grip_depth=grip_depth,
             catch_above=catch_above, close_time=self.close_time,
-            lift_time=lift_time, settle_margin=settle_margin,
+            lift_time=lift_time,
             pick_start=wait[1], pick_end=self.belt_end_y + end_margin,
             largest_half=max(max(size[:2]) for size in SIZES.values()) / 2)
         # One CSV row per object.
@@ -235,9 +225,9 @@ class PickPlace(Node):
         held_centre = (x, y, (track['top_z'] + self.belt_z + self.belt_clearance) / 2)
 
         # Closing from fully open takes close_time; the fingers touch the object part of the way.
-        # Be down that much before the object's centre arrives, and settle_margin earlier still.
+        # So the move down ends, and the fingers start to close, touch seconds before catch_t.
         touch = (MAX_WIDTH - width) / (MAX_WIDTH - close_width) * self.close_time
-        down_at = catch_t - touch - self.planner.settle_margin
+        moving = bool(self.planner.belt_speed)
         # The real fingers touch this much later than the command. Only the metric uses it.
         grip_lag = self.gripper.lag(width, close_width)
 
@@ -248,12 +238,14 @@ class PickPlace(Node):
             # Read Gazebo now, so the read does not delay the grip.
             ('measure the object',
              lambda: self.metrics.expect(catch_t)),
+            # Moving belt: start the move down so it ends as the fingers start to close, and
+            # return at once, without waiting for MoveIt to report it done.
+            # Stopped belt: the object waits, so the arm goes down and waits for the move.
             ('down on time',
-             lambda: self.arm.move_to(
-                 x, y, grasp_z, yaw, self.arm.line,
-                 # A stopped belt: the object waits, so a late arm just goes down.
-                 finish_at=down_at if self.planner.belt_speed else None)),
-            # Close at the planned moment. Late: close at once.
+             lambda: self.arm.move_to(x, y, grasp_z, yaw, self.arm.line,
+                                      finish_at=catch_t - touch, wait=False)
+             if moving else self.arm.move_to(x, y, grasp_z, yaw, self.arm.line)),
+            # Close at the planned moment by the clock. Late: close at once.
             ('wait for the object',
              lambda: self.sim_clock.wait_until(catch_t - touch) or True),
             # The grip error: the gripper against the object's centre when the fingers touch it.
@@ -261,6 +253,8 @@ class PickPlace(Node):
              lambda: self.metrics.grasp(self.arm.grasp_point(),
                                         self.sim_clock.seconds() + touch + grip_lag)),
             ('close', lambda: self.gripper.grip(close_width)),
+            # The fingers have closed: now wait for MoveIt to report the move down done.
+            ('down done', lambda: self.arm.wait_move() if moving else True),
             ('check the grip', lambda: self.gripper.held(close_width)),
             # MoveIt now carries the object with the gripper, so moves keep it clear of things.
             ('attach',
@@ -290,11 +284,12 @@ class PickPlace(Node):
 
     def calibrate(self):
         """
-        Return the time a catch spends beyond its planned moves (s), from one practice catch.
+        Return t_cal (s) from one practice catch, or None if it failed.
 
-        Planning, the collision check and the Gazebo read take time that the plans leave out.
-        Done in the air before the belt starts: from a bin to an imaginary glass, the tallest
-        object, standing at the start of the pick zone.
+        t_cal is what a catch takes beyond its planned moves, up to the closed fingers: the
+        wait until still, planning, the Gazebo read and closing the fingers. Done in the air
+        before the belt starts: from a bin to an imaginary glass, the tallest object, standing
+        at the start of the pick zone.
         """
         # Start over a bin, as a real catch does.
         bin_x, bin_y = self.bins['plastic']
@@ -304,26 +299,31 @@ class PickPlace(Node):
         start = self.sim_clock.seconds()
         track = {'id': '', 'class': 'glass', 'x': x, 'y': y, 't': start,
                  'top_z': self.belt_z + height, 'length': length, 'width': width, 'yaw': 0.0}
-        # The same steps as a real catch, up to the start of the move down.
+        # The same steps as a real catch, up to the closed fingers.
         # catch_point() plans the lead three rounds; the glass stands still, so y stays.
         for _ in range(3):
             if self.planner.lead(track, y) is None:
-                return 0.0
+                return None
         self.planner.others = []
         self.planner.can_grip(track, y, start)
         above_z = self.planner.approach_z(track, y, start)
         yaw = self.arm.grasp_yaw()
         self.arm.move_to(x, y, above_z, yaw, self.arm.free)
         gazebo_positions()
-        # Plan the move down, as move_to() does before it waits to start; it does not run.
-        down = self.arm.ik_state(x, y, self.planner.grasp_z(track), yaw)
-        self.arm.wait_until_still()
-        self.arm.group.set_start_state_to_current_state()
-        self.arm.group.set_goal_state(robot_state=down)
-        if self.arm.plan(self.arm.line) is None:
-            return 0.0
-        # The time used beyond the planned move above: what lead() leaves out.
-        return max(0.0, self.sim_clock.seconds() - start - self.planner.travel)
+        # The move down, started at once without waiting: its wait until still and its
+        # planning count in t_cal, as in a real catch.
+        if not self.arm.move_to(x, y, self.planner.grasp_z(track), yaw, self.arm.line,
+                                wait=False):
+            return None
+        # Close by the clock when the planned move down ends, as a real catch does.
+        self.sim_clock.wait_until(self.arm.last_start + self.arm.last_duration)
+        self.gripper.grip(self.planner.across(track) - self.squeeze)
+        # t_cal = (t_closed - t_start) - t_move
+        cal = self.sim_clock.seconds() - start - self.planner.move
+        if not self.arm.wait_move():
+            return None
+        self.gripper.grip(MAX_WIDTH)
+        return cal
 
     def catch_all(self):
         """
@@ -340,8 +340,12 @@ class PickPlace(Node):
                 break
             time.sleep(1.0)
         # How long a catch takes beyond its plans: catch points get that much time to spare.
-        self.planner.overhead = self.calibrate()
-        self.get_logger().info(f'catch overhead {self.planner.overhead:.3f} s')
+        cal = self.calibrate()
+        if cal is None:
+            self.get_logger().error('The practice catch failed: the catches cannot be timed.')
+            return
+        self.planner.cal = cal
+        self.get_logger().info(f'calibration: t_cal {cal:.3f} s')
         self.metrics.begin()
         self.set_belt(self.belt_speed)
 
