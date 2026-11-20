@@ -1,23 +1,23 @@
 
 Table III: Kp
 Setting      Success %  Per min  Grip mm  Pick s
-Kp 0.6            90.0    13.63     10.0    3.96
-Kp 0.8            92.5    13.79      7.2    3.91
-Kp 1.0            95.0    14.16      6.0    3.87
+Kp 0.6            92.5    13.79     12.3    3.82
+Kp 0.8           100.0    14.90      9.3    3.91
+Kp 1.0           100.0    14.91      7.2    3.89
 
 Table IV: frame rate
 Setting      Success %  Per min  Grip mm  Pick s  Pos. mm  Lag ms
-5 Hz              95.0    14.16      6.7    3.89      1.4      29
-10 Hz             95.0    14.16      6.0    3.87      1.2      31
-15 Hz             90.0    13.42      6.6    3.90      1.1      32
-30 Hz             95.0    14.16      8.1    3.86      2.1      37
+5 Hz              95.0    14.16      6.5    3.85      1.1      28
+10 Hz            100.0    14.91      7.2    3.89      1.4      31
+15 Hz             95.0    14.16      8.6    3.90      1.1      31
+30 Hz             92.5    13.79      8.0    3.83      2.9      34
 
 Table V: image size
 Setting      Success %  Per min  Grip mm  Pick s  Pos. mm  Lag ms
-320x240          100.0    14.91      7.5    3.91      2.1      16
-640x480           95.0    14.16      6.0    3.87      1.2      31
-960x720           87.5    13.16      7.2    3.88      0.9      47
-1280x960          72.5    11.33      4.9    3.88      1.0      63
+320x240           95.0    14.16      7.7    3.91      3.1      18
+640x480          100.0    14.91      7.2    3.89      1.4      31
+960x720           92.5    13.68      5.9    3.79      2.2      49
+1280x960          62.5     9.43      6.4    3.78      1.0      68
 
 Table VI: stop-and-go belt speed
 Setting      Success %  Per min  Grip mm  Pick s
@@ -28,10 +28,10 @@ Setting      Success %  Per min  Grip mm  Pick s
 
 Table VII: moving belt speed and time between objects (success %, per min)
 Speed               5 s           4.5 s             4 s           3.5 s
-0.2       100.0   11.62   100.0   12.83    90.0   12.90    87.5   14.01
-0.4        95.0   11.31   100.0   13.18   100.0   14.75    82.5   13.76
-0.6        97.5   11.70    95.0   12.63    92.5   13.79    82.5   13.88
+0.2        97.5   11.33   100.0   12.83   100.0   14.33    80.0   12.94
+0.4       100.0   11.90   100.0   13.18   100.0   14.76    85.0   14.20
+0.6       100.0   12.00    97.5   12.96    97.5   14.54    85.0   14.36
 
 Table VIII: main experiment (mean ± SD over ten runs; dropped / too late: totals)
-Moving      98.20 ± 2.20  14.54 ± 0.33  4.86 ± 0.45  3.95 ± 0.04  1 / 8   (success %, per min, grip mm, pick s, dropped / too late)
+Moving      99.40 ± 1.35  14.71 ± 0.20  5.24 ± 0.43  3.92 ± 0.03  1 / 2   (success %, per min, grip mm, pick s, dropped / too late)
 Stop-and-go 100.00 ± 0.00  14.49 ± 0.17  2.23 ± 0.34  3.65 ± 0.04  0 / 0   (success %, per min, grip mm, pick s, dropped / too late)
