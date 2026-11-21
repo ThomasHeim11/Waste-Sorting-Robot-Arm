@@ -1,20 +1,16 @@
 """
-Remember the objects on the belt: the memory, as its own node.
+Keep one track per object on the belt, so the arm can find objects the camera no longer sees.
 
-The camera sees objects only in the see zone; the arm picks them later.
-This node keeps one track per object: its last detection and an id.
-Where it is now follows from the belt's speed: y = y0 + v·t.
+Each track is the object's last detection and an ID. Where the object is now follows from the
+belt speed, y = y0 + v * (t - t0).
 
 Subscribes:
     /perception/detections (vision_msgs/Detection3DArray): the objects in each image.
     /model/conveyor/link/base_link/track_cmd_vel (std_msgs/Float64): the belt's speed.
-    /tracks/done (std_msgs/String): the id of an object pick_place caught or missed.
-        Its track is hidden, and forgotten once it is past the belt's end.
-
+    /tracks/done (std_msgs/String): the ID of an object the arm is done with.
 Publishes:
-    /tracks (vision_msgs/Detection3DArray): one detection per tracked object.
-        id: the track's number. header.stamp: when it was last seen.
-        bbox: where it was last seen, and its size.
+    /tracks (vision_msgs/Detection3DArray): one detection per track, with its ID, where it was
+        last seen and when.
 """
 
 import math
@@ -58,11 +54,11 @@ class Tracker(Node):
         # The belt's velocity along y (m/s), with its sign.
         self.belt_velocity = 0.0
 
-        # The memory: track id -> the last detection of that object.
+        # The tracks: track ID -> the last detection of that object.
         self.tracks = {}
         self.next_id = 0
 
-        # Ids pick_place has caught or missed: still matched, not published.
+        # IDs the arm is done with: still matched, not published.
         self.done = set()
 
         # The belt's speed, as pick_place sets it (through ros_gz_bridge).
@@ -83,11 +79,9 @@ class Tracker(Node):
 
     def on_done(self, msg):
         """
-        Mark an object pick_place has caught or missed.
+        Mark an object the arm is done with, caught or missed.
 
-        Its track is kept, so new images of it still match it.
-        Otherwise an object still in view would get a new id.
-        It is no longer published, and forgotten past the belt's end.
+        Its track is kept but no longer published, so new images of it do not start a new track.
         """
         self.done.add(int(msg.data))
 
@@ -139,7 +133,7 @@ class Tracker(Node):
         self.tracks[track_id] = det
 
     def on_detections(self, msg):
-        """Update the memory with one image's detections, then publish it."""
+        """Update the tracks with one image's detections, then publish them."""
         for det in msg.detections:
             # Unknown objects (colour and size fit no class) are left out.
             if det.results[0].hypothesis.class_id not in CLASSES:

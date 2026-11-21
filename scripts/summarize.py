@@ -55,7 +55,7 @@ def tuning_table(title, settings, camera=False):
 
 
 def gap_table():
-    """Print Table VII: sort success (%) and sorted per minute for each speed and spacing."""
+    """Print the moving belt table: sort success (%) and sorted per minute per speed and gap."""
     print('\nTable VII: moving belt speed and time between objects (success %, per min)')
     print(f"{'Speed':<7}" + ''.join(f'{g + " s":>16}' for g in ('5', '4.5', '4', '3.5')))
     for speed in ('0.2', '0.4', '0.6'):
@@ -75,7 +75,7 @@ def lost(path):
 
 
 def main_table():
-    """Print Table VIII: the mean and standard deviation over the ten runs of each belt."""
+    """Print the main experiment table: the mean and SD over the ten runs of each belt."""
     print('\nTable VIII: main experiment (mean ± SD over ten runs; dropped / too late: totals)')
     for belt, prefix in (('Moving', 'main10_mb_0.4'), ('Stop-and-go', 'main640e_sg_1.6')):
         paths = [RESULTS / 'main' / f'{prefix}_s{s}.csv' for s in SEEDS]

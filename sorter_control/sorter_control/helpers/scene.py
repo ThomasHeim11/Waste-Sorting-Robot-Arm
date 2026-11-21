@@ -1,5 +1,5 @@
 """
-MoveIt's planning scene for pick_place.py: what the arm must not hit.
+MoveIt's planning scene for the pick nodes: what the arm must not hit.
 
 The belt and the bins are fixed obstacles. The other objects on the belt
 are obstacles for each pick. The grasped object is attached to the gripper,
@@ -64,9 +64,8 @@ class Scene:
         """
         Replace the belt objects with these boxes: (size, centre, yaw) each.
 
-        pick_place.py makes each box cover where the belt takes the object
-        during a pick, so MoveIt plans the arm and the held object around
-        them.
+        The catch planner makes each box cover where the belt takes the object
+        during a pick, so MoveIt plans the arm and the held object around them.
         """
         old, self.belt_objects = self.belt_objects, []
         with self.monitor.read_write() as scene:

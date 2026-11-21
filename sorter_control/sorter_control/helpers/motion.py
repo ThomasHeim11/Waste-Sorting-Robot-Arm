@@ -50,7 +50,7 @@ class Arm:
         ready = RobotState(self.moveit.get_robot_model())
         ready.set_to_default_values('arm', 'ready')  # the ready pose from the SRDF
         ready.update()
-        # The ready pose's joint angles: the start guess for IK.
+        # The ready pose's joint angles: the seed state (first guess) for IK.
         self.ready = ready.get_joint_group_positions('arm')
         # The arm's base along the belt (the torso's place in torso.xacro).
         self.arm_y = ready.get_global_link_transform('base_link')[1, 3]
@@ -184,8 +184,7 @@ class Arm:
             point.time_from_start = Duration(nanoseconds=t).to_msg()
             points.append(point)
 
-        # Each part keeps its own timing: retimed as one, the lift was too hard
-        # and objects slipped.
+        # Each part keeps its own timing, so the lift stays gentle and the object does not slip.
         moves = up.trajectory
         moves.set_robot_trajectory_msg(lift, joined)
         if not self.moveit.execute(moves, controllers=[]):
@@ -220,7 +219,7 @@ class Arm:
         goal.orientation.y = math.sin(yaw / 2)
         goal.orientation.w = 0.0
 
-        # IK searches from a start guess: the ready pose, with the base turned to the target.
+        # IK searches from a seed state: the ready pose, with the base turned to the target.
         # So the arm keeps the same shape (elbow up) for every pose.
         seed = list(self.ready)
         seed[0] = math.atan2(y - self.arm_y, x)
@@ -232,7 +231,7 @@ class Arm:
         # Solve IK for the grasp point, with up to 1 s to find a solution.
         start = time.monotonic()
         if not state.set_from_ik('arm', goal, 'grasp_point', 1.0):
-            # For the log: the target, the wrist_3 start guess and how long IK searched.
+            # For the log: the target, the wrist_3 seed and how long IK searched.
             self.node.get_logger().warning(
                 f'IK: no solution for ({x:.3f}, {y:.3f}, {z:.3f}, '
                 f'yaw {math.degrees(yaw):.0f} deg), wrist_3 from {math.degrees(seed[5]):.0f} deg, '

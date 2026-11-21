@@ -1,15 +1,14 @@
 """
-Remember the objects on a belt that stops and starts.
+Keep one track per object on a belt that stops and starts.
 
-The same as tracker.py, but its prediction adds up how far the belt really moved,
-so it stays right when the belt stands still. It takes an object's position from an
-image of a still belt when it has one, as images of a moving belt are a few mm off.
+The same as tracker.py, but its prediction adds up how far the belt really moved, so it
+stays right when the belt stands still. It keeps an object's position from an image of a
+still belt when it has one, as images of a moving belt are a few mm off.
 
 Subscribes:
     /perception/detections (vision_msgs/Detection3DArray): the objects in each image.
     /belt/velocity_stamped (geometry_msgs/TwistStamped): the belt's speed and when it was sent.
-    /tracks/done (std_msgs/String): the id of an object pick_place caught or missed.
-
+    /tracks/done (std_msgs/String): the ID of an object the arm is done with.
 Publishes:
     /tracks (vision_msgs/Detection3DArray): one detection per tracked object, moved to
         the time of the newest image.
@@ -62,9 +61,8 @@ class StopGoTracker(Tracker):
         """
         Store a detection, but keep the position from a still belt if the track has one.
 
-        stopgo_pick stamps each belt speed when it sends it, and Gazebo applies it a few ms
-        later. So an image of a moving belt is off by the belt speed times that delay.
-        On a still belt the timing cannot be off.
+        Gazebo applies each belt speed a few ms after stopgo_pick stamps it, so an image of a
+        moving belt is slightly off. On a still belt it cannot be.
         """
         t = seconds(det.header.stamp)
         self.seen[track_id] = t
@@ -113,7 +111,7 @@ class StopGoTracker(Tracker):
         """
         Publish the tracks moved to the time of the newest image.
 
-        pick_place then predicts only a few milliseconds ahead, with the belt's speed now.
+        The pick node then predicts only a few milliseconds ahead, with the belt's speed now.
         """
         t = seconds(out.header.stamp)
         moved = Detection3DArray()

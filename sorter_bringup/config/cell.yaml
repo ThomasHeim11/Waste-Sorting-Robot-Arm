@@ -1,5 +1,5 @@
 # The sorting cell's layout, as built in sorting.world (m, world frame).
-# Read by pick_place, tracker, spawner and perception.
+# Read by the spawner, perception, the trackers and the pick nodes.
 /**:
   ros__parameters:
     belt_z: 0.4          # belt surface height

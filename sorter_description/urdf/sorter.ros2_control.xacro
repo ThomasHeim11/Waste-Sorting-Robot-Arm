@@ -19,7 +19,7 @@ that runs it.-->
       <!--The six joints, each with position/velocity/effort interfaces.
       They start in UR's default position, the arm pointing straight up:
       gravity then pulls down through the joints, so the motors are at
-      rest (teacher's advice). The first move, to the waiting pose, is
+      rest. The first move, to the waiting pose, is
       not counted in the results.-->
       <xacro:ur_joint_control_description tf_prefix="${tf_prefix}"/>
 

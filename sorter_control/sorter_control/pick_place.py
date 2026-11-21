@@ -10,7 +10,7 @@ Subscribes:
     /tracks (vision_msgs/Detection3DArray): the tracked objects.
 Publishes:
     /model/conveyor/link/base_link/track_cmd_vel (std_msgs/Float64): the belt's speed.
-    /tracks/done (std_msgs/String): the id of an object caught or missed.
+    /tracks/done (std_msgs/String): the ID of an object caught or missed.
 """
 
 import math
@@ -45,8 +45,7 @@ class PickPlace(Node):
         super().__init__('pick_place', parameter_overrides=[
             Parameter('use_sim_time', value=True)])
 
-        # The run: belt speed (0.1 m/s is the baseline, a normal belt ~10 years ago),
-        # its label and its files.
+        # The run: the belt speed (m/s), the run's label and its files.
         self.belt_speed = self.declare_parameter('belt_speed', 0.1).value
         self.declare_parameter('run', '')
         self.declare_parameter('results', '~/.ros/sorter_results.csv')
@@ -111,13 +110,13 @@ class PickPlace(Node):
         # Objects let past (missed or too close): still on the belt, in the way.
         self.passing = []
 
-        # Ids the arm could not grip without a collision.
+        # IDs the arm could not grip without a collision.
         self.blocked = set()
 
         # The topic that sets the belt's speed.
         self.belt = self.create_publisher(Float64, belt_topic, 10)
 
-        # The tracked objects, and the ids already caught or missed.
+        # The tracked objects, and the IDs already caught or missed.
         self.tracks = []
         self.done = set()
         self.done_pub = self.create_publisher(String, '/tracks/done', 10)
@@ -284,12 +283,10 @@ class PickPlace(Node):
 
     def calibrate(self):
         """
-        Return t_cal (s) from one practice catch, or None if it failed.
+        Return t_cal (s) from one practice catch before the belt starts, or None if it failed.
 
-        t_cal is what a catch takes beyond its planned moves, up to the closed fingers: the
-        wait until still, planning, the Gazebo read and closing the fingers. Done in the air
-        before the belt starts: from a bin to an imaginary glass, the tallest object, standing
-        at the start of the pick zone.
+        t_cal is what a catch takes beyond its planned moves: the wait until still, planning, the
+        Gazebo read and closing the fingers. The arm catches an imaginary glass in the air.
         """
         # Start over a bin, as a real catch does.
         bin_x, bin_y = self.bins['plastic']

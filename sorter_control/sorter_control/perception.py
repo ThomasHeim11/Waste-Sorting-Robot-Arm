@@ -1,28 +1,17 @@
 """
-Find the waste objects on the belt in the overhead RGB-D camera image.
+Find the waste objects on the belt in the overhead camera's colour and depth images.
 
-Each object is found by its colour (HSV threshold) and outlined
-(contour). The depth image then gives its top surface: how far away it
-is, and which part of the outline is the top (not the side). The top's
-centre pixel and distance are turned into a world position (camera
-calibration). The smallest rotated rectangle around the top
-(minAreaRect) gives its size and angle. The colour gives the class, but
-only if the size fits that class too; otherwise the object is unknown.
-For each object it reports the class, the world position, the size, the
-height and the angle.
+Each object is found by its colour, and the depth image keeps only its top. It gets the
+colour's class only if its size also fits that class; otherwise it is unknown.
 
 Subscribes:
     /camera/image (sensor_msgs/Image): the colour image.
-    /camera/depth_image (sensor_msgs/Image): the distance along the
-        camera's optical axis for each pixel (m, 32FC1).
+    /camera/depth_image (sensor_msgs/Image): the distance along the camera's axis per pixel (m).
     /camera/camera_info (sensor_msgs/CameraInfo): the camera's lens data.
-
 Publishes:
-    /perception/debug (sensor_msgs/Image): the image with the found
-        objects outlined (red) and their tops outlined (green).
-    /perception/detections (vision_msgs/Detection3DArray): one detection
-        per object, with its class, position, size and angle in the world
-        frame.
+    /perception/debug (sensor_msgs/Image): the image with each object and its top outlined.
+    /perception/detections (vision_msgs/Detection3DArray): each object's class, position,
+        size and angle in the world frame.
 """
 
 import math
@@ -53,9 +42,9 @@ CLASSES = {
     'metal': ((0, 0, 35), (179, 30, 255)),         # grey, brighter than belt
 }
 
-# Expected size per class (m): length, width and height, from the real
-# objects. A blob of a class's colour is only that class if its measured
-# size is within SIZE_TOLERANCE of these on every side.
+# Size per class (m): length, width and height. The spawner builds the objects with these
+# sizes. A blob of a class's colour is only that class if its measured size is within
+# SIZE_TOLERANCE of these on every side.
 SIZES = {
     'plastic': (0.06, 0.06, 0.06),
     'cardboard': (0.10, 0.07, 0.04),
@@ -90,7 +79,7 @@ class Perception(Node):
         # Colour and depth images from the same camera. The synchronizer
         # pairs the two that were taken at the same time.
         # Queue of 1: only the newest image is kept. When perception falls behind, it skips
-        # old images instead of queueing them; a queue of 10 let the lag grow to 1 s.
+        # old images instead of queueing them, so the lag stays short.
         newest = QoSProfile(depth=1)
         colour = Subscriber(self, Image, '/camera/image', qos_profile=newest)
         depth = Subscriber(self, Image, '/camera/depth_image', qos_profile=newest)
@@ -110,7 +99,7 @@ class Perception(Node):
         # The camera image with the found objects drawn on it.
         self.debug_pub = self.create_publisher(Image, '/perception/debug', 10)
 
-        # The found objects, for pick_place.py.
+        # The found objects, for the tracker.
         self.detections_pub = self.create_publisher(
             Detection3DArray, '/perception/detections', 10)
 
@@ -123,9 +112,8 @@ class Perception(Node):
         """
         Return one found object as a Detection3D.
 
-        The bounding box sits on the belt and reaches up to the object's
-        top, so its centre is halfway up. Its x axis runs along the
-        object's long side, so the gripper closes along its y axis.
+        The box sits on the belt and reaches the object's top. Its x axis runs along the long side,
+        so the gripper closes along its y axis.
         """
         belt_z = self.get_parameter('belt_z').value
 
@@ -154,11 +142,9 @@ class Perception(Node):
 
     def pixel_to_world(self, u, v, depth, camera):
         """
-        Return the world (x, y, z) that a pixel sees at a given depth.
+        Return the world (x, y, z) that a pixel sees at a depth (m) along the optical axis.
 
-        The depth is the distance along the camera's optical axis, as in
-        the depth image. Uses ROS's camera model for the pixel's ray and TF
-        for the camera's pose.
+        The camera model gives the pixel's ray, and TF gives the camera's pose.
         """
         # Direction of the pixel's ray, in the camera's optical frame.
         ray = self.camera_model.project_pixel_to_3d_ray((u, v))
@@ -177,11 +163,10 @@ class Perception(Node):
 
     def top_surface(self, contour, depth):
         """
-        Return the outline and the depth of an object's top surface.
+        Return the outline and the depth of an object's top surface, or None without a depth.
 
-        From above, a tall object shows its top and part of its side
-        (perspective). Only the top is wanted: it is the part nearest the
-        camera. Returns None if the outline has no valid depth.
+        From above, a tall object also shows part of its side.
+        The top is the part nearest the camera.
         """
         # Which pixels are inside the object's outline, with a valid depth.
         mask = np.zeros(depth.shape, np.uint8)
@@ -205,10 +190,8 @@ class Perception(Node):
         """
         Return the object's length, width (m) and yaw (rad) on the belt.
 
-        Fits the smallest rotated rectangle around the top's outline
-        (minAreaRect). Its corners become world positions at the top's depth.
-        So the size is in metres, and the yaw is the long side's angle
-        around the world z axis.
+        The corners of the smallest rotated rectangle around the top become world points at the
+        top's depth, so the size is in metres.
         """
         # The rectangle's four corners, from pixels to the world (x, y).
         rect = cv2.minAreaRect(contour)
@@ -246,7 +229,7 @@ class Perception(Node):
         if frame.std() < 5.0:
             return
 
-        # Calibration needs the lens data and the camera's pose first.
+        # Turning pixels into world points needs the lens data and the camera's pose first.
         # The image says which frame it was taken in: camera_optical_frame.
         if not self.has_camera_info:
             return
@@ -348,8 +331,7 @@ class Perception(Node):
         debug.header = msg.header
         self.debug_pub.publish(debug)
 
-        # Published even when empty, so pick_place.py knows the belt is
-        # clear.
+        # Published even when empty, so the tracker still updates its tracks.
         self.detections_pub.publish(detections)
 
 

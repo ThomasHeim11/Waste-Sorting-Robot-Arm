@@ -44,7 +44,7 @@ fixed to the world so the arm can't tip it over.-->
     <parent link="world"/>
     <child link="torso_link"/>
     <!--The torso stands 0.7 m downstream along the belt (-y). Then no arm
-    pose reaches the camera's view of the see zone (measured: 0.64 m needed).-->
+    pose reaches into the camera zone (at least 0.64 m is needed).-->
     <origin xyz="0 -0.7 0" rpy="0 0 0"/>
   </joint>
 

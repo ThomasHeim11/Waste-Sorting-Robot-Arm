@@ -1,7 +1,7 @@
 <?xml version="1.0"?>
 
 <!--One sorting run: the object stream, the tracker and the arm.
-Needs sim.launch.xml running. Ends when pick_place ends.-->
+Needs sim.launch.xml running. Ends when the pick node ends.-->
 
 <launch>
 <arg name="belt_speed" default="0.1" description="Belt speed (m/s)"/>
@@ -47,7 +47,7 @@ stop-and-go belt, one on the moving belt.-->
 </node>
 
 <!--Started later: the spawner must have written its list of objects first.
-When pick_place ends, the whole run shuts down.-->
+When the pick node ends, the whole run shuts down.-->
 <timer period="5.0">
     <node pkg="sorter_control" exec="pick_place" output="screen" on_exit="shutdown"
           unless="$(var stop_go)">

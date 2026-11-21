@@ -1,5 +1,5 @@
 """
-Open and close the own two-finger parallel gripper, check the grip and work out its lag.
+Open and close our two-finger parallel gripper, check the grip and work out its lag.
 
 Each finger's joint position is its distance from the centre of the
 gripper, so a gap of `width` metres means both fingers at width / 2.
@@ -44,26 +44,10 @@ class Gripper:
 
     def set_gripper_width(self, width, duration=1.0, wait=True):
         """
-        Move the fingers so the gap between them is `width` metres.
+        Move the fingers to a gap of `width` (m, 0 to 0.10) over `duration` (s).
 
-        Waits until the motion is finished. If an object is in the way,
-        the fingers stop at the object and squeeze it. With wait False it
-        returns once the goal is accepted, and the fingers keep moving.
-
-        Parameters
-        ----------
-        width : float
-            Gap between the fingers in metres, from 0 (closed) to 0.10.
-        duration : float
-            How long the motion takes, in seconds.
-        wait : bool
-            Wait until the motion is finished.
-
-        Returns
-        -------
-        bool
-            True if the controller accepted and finished the motion.
-
+        An object in the way stops the fingers, and they squeeze it. Return True when the motion
+        is done; with `wait` False, return once the goal is accepted.
         """
         # Keep the command inside what the fingers can do.
         width = min(max(width, 0.0), MAX_WIDTH)

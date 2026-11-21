@@ -1,5 +1,5 @@
 <?xml version="1.0"?>
-<!--Own two-finger parallel gripper, mounted on the arm's tool flange.
+<!--Our two-finger parallel gripper, mounted on the arm's tool flange.
 Built from simple boxes. Both fingers slide straight towards each other
 (prismatic joints), so the fingers stay parallel and the opening width
 maps directly to the joint positions: width = 2 x finger position.-->
@@ -108,8 +108,8 @@ maps directly to the joint positions: width = 2 x finger position.-->
       <origin xyz="0 0 ${base_z + finger_z - grasp_above_tips}"/>
     </joint>
 
-    <!--The fingertips' height, centred between the fingers. pick_place reads
-    the grasp point's height above it.-->
+    <!--The fingertips' height, centred between the fingers. The motion helper
+    reads the grasp point's height above it.-->
     <link name="${prefix}fingertips"/>
     <joint name="${prefix}fingertips_joint" type="fixed">
       <parent link="${prefix}gripper_base"/>

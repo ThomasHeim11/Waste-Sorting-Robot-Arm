@@ -14,7 +14,7 @@
     <group name="arm">
         <chain base_link="base_link" tip_link="grasp_point"/>
     </group>
-    <!--The own parallel gripper: its two sliding finger joints.-->
+    <!--Our parallel gripper: its two sliding finger joints.-->
     <group name="gripper">
         <joint name="left_finger_joint"/>
         <joint name="right_finger_joint"/>

@@ -1,4 +1,4 @@
-# MoveIt settings for pick_place.py (moveit_py). Robot, planners and
+# MoveIt settings for the pick nodes (moveit_py). Robot, planners and
 # controllers come from the rest of this package.
 
 planning_scene_monitor_options:

@@ -10,7 +10,7 @@ Subscribes:
 Publishes:
     /model/conveyor/link/base_link/track_cmd_vel (std_msgs/Float64): the belt's speed.
     /belt/velocity_stamped (geometry_msgs/TwistStamped): the belt's speed and when it was sent.
-    /tracks/done (std_msgs/String): the id of an object caught or missed.
+    /tracks/done (std_msgs/String): the ID of an object caught or missed.
 """
 
 import math
@@ -24,7 +24,7 @@ from sorter_control.helpers.gripper import MAX_WIDTH
 from sorter_control.pick_place import EARLY_STEPS, PickPlace
 from sorter_control.stopgo_tracker import BELT_STAMPED
 
-# 5 items per batch: five fit in the pick zone (0.85 m) at 0.18 m apart.
+# Objects per batch: five fit in the pick zone (0.85 m) at 0.18 m apart.
 BATCH = 5
 # Keep the first object at least this far inside the pick zone when the belt stops (m).
 STOP_MARGIN = 0.05
@@ -89,9 +89,8 @@ class StopGoPickPlace(PickPlace):
         """
         Return how far the belt must move (m) to bring the next batch into the pick zone.
 
-        Until the wanted-th object reaches the zone, but the first must stop STOP_MARGIN
-        before the zone's end. Objects not seen yet are further upstream, so they cannot
-        need a shorter move.
+        The wanted-th object must reach the zone, and the first must stop STOP_MARGIN before
+        its end.
         """
         # Where each object is along the belt, furthest downstream first.
         ys = sorted(self.planner.predict(t, now)[1] for t in self.tracks)

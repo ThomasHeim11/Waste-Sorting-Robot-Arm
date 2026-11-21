@@ -57,7 +57,7 @@ parts together: the torso, and a UR5e arm standing on it.-->
   <xacro:parallel_gripper prefix="" parent="tool0"/>
 
   <!--Overhead camera, 0.9 m above the belt, looking down. Over the belt's
-  upstream part (the see zone), so it sees y +0.48 to +1.52 at belt height:
+  upstream part (the camera zone), so it sees y +0.48 to +1.52 at belt height:
   objects are seen early, and the arm, working further down the belt, is
   never in the image.-->
   <xacro:include filename="camera.xacro"/>

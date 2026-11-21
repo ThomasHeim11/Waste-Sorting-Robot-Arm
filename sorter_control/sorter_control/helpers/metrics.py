@@ -1,37 +1,8 @@
 """
 Measure each pick and append one row per object to a CSV file.
 
-Used by pick_place.py. Spawner.py's record file says which object is which class.
-Gazebo's pose topic says where each object really is. It is read at the moment it is
-needed, since the objects move with the belt. The gripper's actual position comes from
-MoveIt's robot state.
-
-Columns:
-    run: the run's label.
-    belt_speed: the belt's speed (m/s).
-    object, true_class, predicted_class: the object and its two classes.
-    start_x, start_y: where the object really was at the Gazebo read in its pick (m).
-    detect_error_mm: the prediction error: the predicted position (from the track) vs
-        the true position, at the read's time stamp. Not only the camera's error.
-    goal_x, goal_y: where the gripper was sent to grasp: the catch point (m).
-    actual_x, actual_y: where the gripper really was at the grasp (m).
-    tracking_error_mm: the gripper's actual vs goal position.
-    grip_error_mm: the gripper's actual position vs where the object's
-        centre really is when the fingers meet it, right before the grip.
-    final_x, final_y, final_z: where the object ended up (m).
-    final_place: the bin it landed in, or belt / floor.
-    correct_bin: 1 if it is its own class's bin.
-    release_error_mm: distance from its own bin's centre.
-    cycle_time_s: sim time from the first move to the last (s).
-    time_per_object_s: sim time since the last object was done (or since
-        the run started), including looking and waiting: the throughput.
-    failure: the step that failed. Empty if every step worked.
-        not picked: the robot never picked the object.
-        missed: it came too soon to catch.
-        too close: it rode past, because the arm could not grip it without a collision.
-    reason: why it was not sorted, in two reasons. Empty if it is in its own bin.
-        dropped: the gripper reached it, then lost it.
-        too late: it left the pick zone before the arm gripped it.
+The spawner's record file gives each object's true class, Gazebo where it really is and
+MoveIt where the gripper is. Gazebo is read when needed, since the objects move with the belt.
 """
 
 import csv
@@ -45,6 +16,12 @@ import time
 # Gazebo's pose of every model, read with the gz tool (see gazebo_positions).
 POSE_TOPIC = '/world/sorting/pose/info'
 
+# One row per object. Positions are in m; the _mm and _s columns are in mm and sim s.
+# detect_error_mm: the track's predicted position against the true one.
+# grip_error_mm: the gripper against the object's true centre when the fingers touch it.
+# cycle_time_s: the time per pick. time_per_object_s: the time since the last object was done.
+# failure: the step that failed, 'missed' (out of reach in time), 'too close' (blocked)
+#     or 'not picked'. reason: 'dropped' (gripped, then lost) or 'too late' (never gripped).
 COLUMNS = [
     'run', 'belt_speed', 'object', 'true_class', 'predicted_class',
     'start_x', 'start_y', 'detect_error_mm',
@@ -58,12 +35,10 @@ COLUMNS = [
 
 def gazebo_positions():
     """
-    Return every model's true position in Gazebo and the sim time of it.
+    Return every model's true position in Gazebo, {name: (x, y, z)}, and its sim time (s).
 
-    ({name: (x, y, z)}, seconds). One read of Gazebo's pose topic with the
-    gz tool takes about 0.2 s, fast enough while the belt moves.
-    Asking for one model with gz model takes about 1 s. The ROS bridge
-    of this topic drops the model names, so it cannot be used instead.
+    One read of the pose topic with the gz tool takes about 0.2 s. The ROS bridge of this
+    topic drops the model names, so it cannot be used.
     """
     out = subprocess.run(['gz', 'topic', '-e', '-t', POSE_TOPIC, '-n', '1'],
                          capture_output=True, text=True, timeout=10).stdout
@@ -123,13 +98,10 @@ class Metrics:
 
     def expect(self, contact_time):
         """
-        Note where the object really is when the fingers will meet it.
+        Note where the object really is when the fingers will meet it, at contact_time (sim s).
 
-        Called before the gripper goes down, while the object still rides
-        the belt: its true position from Gazebo, moved on by the belt to
-        contact_time (sim time, s). Reading Gazebo here, not at the grip,
-        keeps the read (about 0.2 s) from delaying the grip itself.
-        It is the pick's only read: it also matches the object and measures earlier ones.
+        Gazebo is read before the gripper goes down, so the 0.2 s read does not delay the grip.
+        The same read also matches the object and measures earlier ones.
         """
         positions, stamp = gazebo_positions()
         self.identify(self.row, positions, stamp)
@@ -187,11 +159,10 @@ class Metrics:
 
     def grasp(self, actual, contact_time):
         """
-        Record where the gripper really is when it grasps, from its Pose.
+        Record where the gripper really is just before the fingers close.
 
-        Called right before the fingers close; they touch the object at contact_time (sim time, s).
-        The object is moved on by the belt from expect()'s planned time to then.
-        So a late close shows as grip error.
+        The object is moved on by the belt to contact_time (sim s),
+        so a late close shows as grip error.
         """
         goal = (self.row['goal_x'], self.row['goal_y'])
         start = (self.row['start_x'], self.row['start_y'])
@@ -260,11 +231,9 @@ class Metrics:
 
     def finish_rest(self):
         """
-        Add a row for each spawned object that was never picked.
+        Add a row for each object that was never picked, then measure the last picked objects.
 
-        For example one the arm knocked off the belt: it counts as not
-        sorted, with the place where it really ended up.
-        Also measures the last picked objects, after they settle.
+        An unpicked object counts as not sorted, with the place where it really ended up.
         """
         # The last object needs a moment to settle in its bin; one read for all.
         time.sleep(1.0)

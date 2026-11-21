@@ -1,32 +1,17 @@
 """
-Put a stream of waste objects on the moving belt, replacing the last one.
+Put a row of waste objects on the belt, each one when the belt has made room for it.
 
-Plans `count` objects in a row, `gap` apart along the belt. Each has a
-random class and a random place across it, from `seed`: the same seed
-always gives the same stream. The whole row is written to a record file
-first (name, class and pose of each object), so pick_place knows how many
-are coming; that file is the ground truth for metrics.py. Then it removes
-the objects from the last run.
-
-The belt is too short for the whole row, so the spawner keeps running:
-the objects that fit are spawned at once, the rest at the belt's upstream
-end, each when the belt has made room for it. For long runs, it removes each object
-some time after it lands in a bin or on the floor, as a real line empties its bins, so
-the bins do not overflow. It then stops when the last object is spawned, or with removal
-on, when the run ends.
-
-The belt is stopped first, in case the last run was stopped while it ran.
+Each object gets a random class and a random place across the belt from `seed`, so the same
+seed always gives the same row. The row is written to a record file first, the ground truth
+for pick_place and metrics.py.
 
 Services (through ros_gz_bridge):
-    /world/sorting/create (ros_gz_interfaces/SpawnEntity)
-    /world/sorting/remove (ros_gz_interfaces/DeleteEntity)
-
+    /world/sorting/create (ros_gz_interfaces/SpawnEntity): place an object in Gazebo.
+    /world/sorting/remove (ros_gz_interfaces/DeleteEntity): remove an object.
 Publishes:
-    /model/conveyor/link/base_link/track_cmd_vel (std_msgs/Float64): 0.
-
+    /model/conveyor/link/base_link/track_cmd_vel (std_msgs/Float64): 0, to stop the belt.
 Subscribes:
-    /model/conveyor/link/base_link/track_cmd_vel (std_msgs/Float64): the
-        belt's speed, as pick_place sets it.
+    /model/conveyor/link/base_link/track_cmd_vel (std_msgs/Float64): the belt's speed.
 """
 
 import json
@@ -58,9 +43,8 @@ OBJECTS = {
 # the camera's view.
 AREA_X = (0.33, 0.47)
 
-# New objects are spawned out of the camera's view (it sees the belt up to y = 1.52),
-# so they speed up to belt speed before the first image. Spawned at rest in view, an
-# object lagged 2-3 cm behind the tracker's prediction at 0.6 m/s.
+# Where the row starts, and where later objects are spawned (y, m). It is upstream of the
+# camera's view (it sees up to y = 1.52), so each object reaches belt speed before the first image.
 START_Y = 1.65
 SPAWN_Y = 1.65
 
@@ -68,8 +52,8 @@ SPAWN_Y = 1.65
 # so the camera sees it whole: its view ends at y = 0.57. The rest of the row moves back.
 LAND_MIN_Y = 0.8
 
-# Default gap along the belt (m): at the baseline 0.1 m/s, an object every 7 s.
-# One pick takes 6.0-6.8 s, so the arm keeps up. Other speeds: speed x 7 s.
+# Default distance between objects along the belt (m). run_series.sh sets it to the belt
+# speed x the time between objects.
 GAP = 0.7
 
 # Cardboard lies along the belt, so its short side (7 cm) is across it, where
@@ -115,8 +99,7 @@ class Spawner(Node):
         self.declare_parameter(
             'record', os.path.expanduser('~/.ros/sorter_objects.json'))
         # Remove each object this long after it lands in a bin or on the floor (sim s); 0 keeps
-        # them all. This empties the bins, as a real line does: about 7 tall glasses fill the
-        # glass bin. The metric measures where an object ended within one pick, long before.
+        # them all. Full bins would overflow, and the metrics read each object long before.
         self.remove_after = self.declare_parameter('remove_after', 0).value
         # Drop objects only while the belt runs this fast or slower (m/s); 0 drops them at any
         # speed. An object lands at rest, and friction pulls it up to belt speed, which can tip
@@ -151,11 +134,10 @@ class Spawner(Node):
 
     def plan_row(self, seed, count, gap):
         """
-        Return `count` objects in a row, `gap` apart along the belt.
+        Return `count` objects in a row, `gap` apart along the belt, from `seed`.
 
-        Random class and place across the belt, from `seed`. The row starts
-        at START_Y and goes on past the belt's upstream end: those objects
-        are spawned later.
+        The row starts at START_Y and goes on past the belt's upstream end; those objects are
+        spawned later.
         """
         rng = random.Random(seed)
         objects = []
@@ -168,12 +150,10 @@ class Spawner(Node):
 
     def stream(self, names, objects, preload=0.0):
         """
-        Spawn each object of the row when the belt has room for it.
+        Spawn each object of the row once the belt has moved its place onto the belt.
 
-        Adds up how far the belt has moved (sim time × its speed), starting at preload (m):
-        that much of the row is on the belt at the start. An object is spawned once its
-        place in the row has moved onto the belt, so the gaps stay the same whatever the speed.
-        Returns the landed objects, for empty_bins().
+        The distance moved adds up sim time x belt speed from preload (m), so the gaps stay the
+        same at any speed. Return the landed objects, for empty_bins().
         """
         travelled, last = preload, self.get_clock().now()
         landed = {}  # name -> sim time first seen in a bin or on the floor, for empty_bins()

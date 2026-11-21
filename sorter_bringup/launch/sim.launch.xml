@@ -52,7 +52,7 @@ place in the world is set in torso.xacro.-->
 <node pkg="ros_gz_sim" exec="create"
     args="-topic robot_description -name sorter"/>
 
-<!--Clock, the camera's colour image, depth image and calibration,
+<!--Clock, the camera's colour image, depth image and lens data,
 Gazebo's create and remove services for spawner.py, and the belt's speed
 (to Gazebo). The joints go through ros2_control, not the bridge.-->
 <node pkg="ros_gz_bridge" exec="parameter_bridge"
