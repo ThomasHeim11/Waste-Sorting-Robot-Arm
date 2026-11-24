@@ -1,4 +1,4 @@
-# Waste-Sorting Robot Arm: Moving Belt versus Stop-and-Go Belt
+# Waste-Sorting Robot Arm: Moving Belt vs. Stop-and-Go Belt
 
 A UR5e arm in Gazebo sorts objects of four classes from a conveyor belt into four bins.
 The project compares a belt that never stops with a stop-and-go belt that stops while the

@@ -239,8 +239,8 @@ class Perception(Node):
         except TransformException:
             return
 
-        # A mask that is white on the belt rows and black everywhere else:
-        # the rest (floor, torso) has colours like the objects.
+        # A mask that is white on the belt rows and black everywhere else: the grey floor
+        # beside the belt has the colour of the metal objects.
         # The camera is right above the belt, so the belt is centred in the rows.
         rows, columns = frame.shape[:2]
         belt_z = self.get_parameter('belt_z').value
