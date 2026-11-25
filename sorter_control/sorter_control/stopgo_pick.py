@@ -32,8 +32,8 @@ STOP_MARGIN = 0.05
 LOOK = 0.3
 # Give up if no batch has arrived in this long time (sim s).
 IDLE_LIMIT = 120.0
-# The belt's speed changes at this rate (m/s^2), as a soft start and stop. Friction
-# (mu 0.7 along the belt) can carry objects much faster, so they ride along without sliding.
+# The belt's speed changes at this rate (m/s^2), as a soft start and stop.
+# Friction can carry objects much faster, so they ride along without sliding.
 BELT_ACCEL = 2.0
 # One step of the ramp (sim s): the belt gets a new speed command this often.
 RAMP_STEP = 0.05

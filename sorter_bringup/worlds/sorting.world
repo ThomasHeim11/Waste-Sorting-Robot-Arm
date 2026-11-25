@@ -10,9 +10,9 @@ file, at the world origin.-->
 <sdf version="1.8">
   <world name="sorting">
 
-    <!--The same Gazebo systems as the A3/A4 maze. The camera renders with
-    ogre (Ogre 1) on the GPU: in this VM, ogre2 on the GPU gave blank frames
-    and no depth, and ogre2 on the CPU overloaded it.-->
+    <!--The Gazebo systems the cell needs: physics, spawning and removing
+    objects, the scene, and the sensors. The camera renders with Ogre 1,
+    because Ogre 2 gave blank frames in this VM.-->
     <plugin filename="gz-sim-physics-system"           name="gz::sim::systems::Physics"/>
     <plugin filename="gz-sim-user-commands-system"     name="gz::sim::systems::UserCommands"/>
     <plugin filename="gz-sim-scene-broadcaster-system" name="gz::sim::systems::SceneBroadcaster"/>
@@ -71,8 +71,7 @@ file, at the world origin.-->
       <pose>0.4 0.3 0.35 0 0 1.570796327</pose>
       <link name="base_link">
 
-        <!--The belt surface. The friction settings are from Gazebo's
-        example. They make objects grip the belt and ride along.-->
+        <!--The belt surface. The friction is from Gazebo's example-->
         <collision name="belt_collision">
           <geometry><box><size>3.1 0.3 0.1</size></box></geometry>
           <surface>
