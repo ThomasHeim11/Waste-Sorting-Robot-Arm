@@ -49,6 +49,7 @@ that runs it.-->
               name="gz_ros2_control::GazeboSimROS2ControlPlugin">
         <parameters>${controllers_file}</parameters>
         <parameters>${in_position_file}</parameters>
+        <!--Kp of Gazebo's position control: joint speed = kp × error × update_rate.-->
         <position_proportional_gain>${kp}</position_proportional_gain>
       </plugin>
     </gazebo>

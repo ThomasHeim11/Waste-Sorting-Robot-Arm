@@ -1,6 +1,6 @@
 <?xml version="1.0"?>
 <!--Top level of the sorter. Holds no geometry of its own, it only pulls the
-parts together: the torso, and a UR5e arm standing on it.-->
+parts together: the torso, a UR5e arm on it, the gripper and the camera.-->
 <robot name="sorter" xmlns:xacro="http://www.ros.org/wiki/xacro">
 
   <!--Which controllers to run. Set from the launch file, so the robot
@@ -64,8 +64,8 @@ parts together: the torso, and a UR5e arm standing on it.-->
   <xacro:overhead_camera x="0.4" y="1.0" z="1.3" rate="$(arg camera_rate)"
                          width="$(arg camera_width)" height="$(arg camera_height)"/>
 
-  <!--ros2_control for the arm. Same prefix as the arm, so the joint
-  names match.-->
+  <!--ros2_control for the arm and the gripper. Same prefix as the arm, so
+  the joint names match.-->
   <xacro:sorter_ros2_control tf_prefix=""
                              controllers_file="$(arg controllers_file)"
                              in_position_file="$(arg in_position_file)"
