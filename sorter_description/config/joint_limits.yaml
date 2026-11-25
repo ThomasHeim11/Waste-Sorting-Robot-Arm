@@ -1,13 +1,8 @@
-# Joint limits for the UR5e in this cell, loaded by sorter.urdf.xacro.
-#
-# A copy of ur_description/config/ur5e/joint_limits.yaml. Speed and effort are the same;
-# only the position limits are narrower. Most UR5e joints can turn +-360 deg, so IK can
-# reach one gripper pose with many arm shapes (elbow down, wrist flipped, joints wound a
-# full turn). From such a shape the arm can get stuck. These limits keep the shape of the
-# ready pose: elbow up, wrist pointing down, base towards the belt and bins.
-#
-# Each range covers what the cell needs (IK for every catch point, bin and the waiting
-# pose), plus a margin of 20-60 deg, and Gazebo's start pose (elbow and wrist_2 at 0 deg).
+# Joint limits for the UR5e, loaded by sorter.urdf.xacro.
+# A copy of UR's ur5e/joint_limits.yaml: same speed and effort, narrower positions.
+# A UR5e joint can turn +-360 deg, so IK can pick an arm shape the arm gets stuck in.
+# These limits keep the shape of the ready pose: elbow up, wrist down, base towards the belt.
+# Each range is what the cell needs plus a 20-60 deg margin, and fits Gazebo's start pose.
 joint_limits:
   shoulder_pan_joint:
     has_acceleration_limits: false
