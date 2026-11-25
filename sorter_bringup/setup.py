@@ -21,8 +21,8 @@ setup(
     zip_safe=True,
     maintainer='thomas',
     maintainer_email='thhei7342@oslomet.no',
-    description='TODO: Package description',
-    license='TODO: License declaration',
+    description='Launch files, world and config that bring up the garbage sorter.',
+    license='Apache-2.0',
     extras_require={
         'test': [
             'pytest',

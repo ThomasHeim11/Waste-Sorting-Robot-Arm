@@ -29,7 +29,8 @@ GUI=${GUI:-0}       # 1: open the Gazebo window too (for watching; costs CPU)
 SECONDS_APART=${SECONDS_APART:-7}   # time between objects at every speed (s)
 OBJECTS=${OBJECTS:-10}              # objects per run
 CAMERA_CHECK=${CAMERA_CHECK:-0}     # 1: also log the camera's position error and lag
-REMOVE_AFTER=${REMOVE_AFTER:-0}     # remove each object this long after it lands in a bin (s); 0: never
+# Remove each object this long after it lands in a bin (s); 0: never.
+REMOVE_AFTER=${REMOVE_AFTER:-0}
 RUN_TIMEOUT=${RUN_TIMEOUT:-600}     # stop a run that hangs (wall time, s)
 STOP_GO=${STOP_GO:-0}               # 1: stop-and-go belt, objects STOP_GO_GAP apart
 STOP_GO_GAP=0.18                    # objects apart on a stop-and-go belt (m): 5 fit the pick zone
