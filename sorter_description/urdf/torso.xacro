@@ -43,8 +43,8 @@ fixed to the world so the arm can't tip it over.-->
   <joint name="torso_joint" type="fixed">
     <parent link="world"/>
     <child link="torso_link"/>
-    <!--The torso stands 0.7 m downstream along the belt (-y). Then no arm
-    pose reaches into the camera zone (at least 0.64 m is needed).-->
+    <!--The torso stands 0.7 m downstream along the belt (-y), so no arm
+    pose reaches into the camera zone.-->
     <origin xyz="0 -0.7 0" rpy="0 0 0"/>
   </joint>
 

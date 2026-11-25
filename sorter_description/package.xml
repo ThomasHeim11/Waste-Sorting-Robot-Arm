@@ -3,7 +3,7 @@
 <package format="3">
   <name>sorter_description</name>
   <version>0.0.0</version>
-  <description>URDF description of the garbage sorter: torso, UR arms, suction and camera.</description>
+  <description>URDF description of the garbage sorter: torso, UR5e arm, two-finger gripper and camera.</description>
   <maintainer email="thhei7342@oslomet.no">thomas</maintainer>
   <license>Apache-2.0</license>
 
