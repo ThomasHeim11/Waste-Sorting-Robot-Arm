@@ -302,6 +302,7 @@ class PickPlace(Node):
             if self.planner.lead(track, y) is None:
                 return None
         self.planner.others = []
+        # Run only for its time, as a real catch does: there are no other objects to hit.
         self.planner.can_grip(track, y, start)
         above_z = self.planner.approach_z(track, y, start)
         yaw = self.arm.grasp_yaw()
@@ -326,7 +327,7 @@ class PickPlace(Node):
         """
         Sort the belt: catch the object furthest downstream, until all are done.
 
-        One the arm cannot reach before the pick zone's end rides past as missed.
+        An object the arm cannot reach before the end of the pick zone rides past as missed.
         """
         # A stopped run may have left the gripper closed.
         self.gripper.grip(MAX_WIDTH)
