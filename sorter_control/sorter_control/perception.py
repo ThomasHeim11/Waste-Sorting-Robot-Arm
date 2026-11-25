@@ -77,7 +77,7 @@ class Perception(Node):
         self.bridge = CvBridge()
 
         # Colour and depth images from the same camera. The synchronizer
-        # pairs the two that were taken at the same time.
+        # pairs the two that were taken at the same time (within 0.05 s).
         # Queue of 1: only the newest image is kept. When perception falls behind, it skips
         # old images instead of queueing them, so the lag stays short.
         newest = QoSProfile(depth=1)
@@ -276,7 +276,8 @@ class Perception(Node):
                 if area < min_area:
                     continue
 
-                # Touching the image's edge: partly seen, so its centre is off.
+                # Touching the left or right edge, where objects enter and leave: partly
+                # seen, so its centre is off.
                 left, _, wide, _ = cv2.boundingRect(contour)
                 if left == 0 or left + wide == columns:
                     continue
