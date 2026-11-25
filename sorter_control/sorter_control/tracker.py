@@ -2,7 +2,7 @@
 Keep one track per object on the belt, so the arm can find objects the camera no longer sees.
 
 Each track is the object's last detection and an ID. Where the object is now follows from the
-belt speed, y = y0 + v * (t - t0).
+belt velocity v (negative down the belt): y = y0 + v * (t - t0).
 
 Subscribes:
     /perception/detections (vision_msgs/Detection3DArray): the objects in each image.

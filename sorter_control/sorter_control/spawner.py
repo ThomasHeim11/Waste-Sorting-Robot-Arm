@@ -31,7 +31,7 @@ from sorter_control.perception import SIZES
 from std_msgs.msg import Float64
 
 # Per class: shape, mass (kg), inertia (ixx, iyy, izz) and colour (RGBA).
-# The sizes are in perception's SIZES. The same objects as the bins' colours.
+# The sizes are in perception's SIZES. Each colour matches the bin of its class.
 OBJECTS = {
     'plastic': ('box', 0.05, (3.0e-5, 3.0e-5, 3.0e-5), '0.1 0.3 0.9 1'),
     'cardboard': ('box', 0.03, (1.6e-5, 2.9e-5, 3.7e-5), '0.6 0.4 0.2 1'),
@@ -83,7 +83,7 @@ SDF = """<?xml version="1.0"?>
 
 
 class Spawner(Node):
-    """Replace the objects on the belt with a new stream."""
+    """Replace the objects on the belt with a new row."""
 
     def __init__(self):
         """Declare the parameters and connect to Gazebo's services."""
@@ -264,7 +264,7 @@ class Spawner(Node):
 
         # The whole row first, so pick_place knows how many are coming. Before the
         # old objects go: pick_place reads it 5 s after the launch, and removing
-        # up to 360 old objects can take longer than that.
+        # many old objects can take longer than that.
         os.makedirs(os.path.dirname(record), exist_ok=True)
         with open(record, 'w') as f:
             json.dump([{'name': name, 'class': cls, 'x': x,
