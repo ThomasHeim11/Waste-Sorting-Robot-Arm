@@ -42,7 +42,7 @@ and MoveIt all know where it is.-->
     <!--The Gazebo sensor: colour and depth from the same lens, so every
     colour pixel has a distance. 60 degree field of view. The frame rate (Hz)
     and image size (pixels) come from the launch file.
-    It publishes on <topic>/image, /depth_image, /camera_info and /points.-->
+    It publishes /camera/image, /camera/depth_image, /camera/camera_info and /camera/points.-->
     <gazebo reference="camera_link">
         <sensor name="overhead_camera" type="rgbd_camera">
             <always_on>true</always_on>
@@ -56,7 +56,7 @@ and MoveIt all know where it is.-->
                     <height>${height}</height>
                     <format>R8G8B8</format>
                 </image>
-                <clip><near>0.05</near><far>3.0</far></clip>
+                <clip><near>0.05</near><far>3.0</far></clip>  <!--depth range (m)-->
             </camera>
         </sensor>
     </gazebo>
