@@ -2,22 +2,5 @@
 __pycache__/
 *.py[cod]
 
-# Editor / OS
-.vscode/
-
-# Claude Code: writing rules and local settings
-.claude/
-*.swp
-.DS_Store
-
-# The report: LaTeX source, references, figures and build output
+# The report
 report/
-
-# Private planning notes
-todo.md
-notes.md
-reportDesciption.md
-GeneralTask.md
-
-# Course material and past exam reports (not ours to publish)
-infromation/
